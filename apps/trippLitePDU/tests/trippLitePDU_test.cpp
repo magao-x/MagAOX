@@ -41,6 +41,10 @@ struct Fixture : Controller<trippLitePDU>
     using trippLitePDU::m_deviceUsername;
     using trippLitePDU::m_deviceVersion;
     using trippLitePDU::m_telnetConn;
+
+    /// Control the deadline for post-login setup without sleeping.
+    using trippLitePDU::m_postLoginDeadline;
+
     /// Access complete-sample telemetry validity/cache for exact failure injection.
     using trippLitePDU::m_pduSample;
     using trippLitePDU::m_pduTelemRecorded;
@@ -49,7 +53,7 @@ struct Fixture : Controller<trippLitePDU>
     bool m_failUpdate{ false };
     /// Preserve the real update unless its failure is selected.
     int updateOutletStates() override;
-    /// Load the standard one-based physical outlet example.
+    /// Load the standard one-based physical outlet example with immediate polling.
     void configure();
 };
 int Fixture::updateOutletStates()
@@ -63,6 +67,7 @@ int Fixture::updateOutletStates()
 void Fixture::configure()
 {
     configText( "[device]\naddress=test-address\nport=23\nusername=test-user\npassfile=test-secret\n"
+                "postLoginWait=0\n"
                 "[camera]\noutlets=1,8\n" );
     loadConfig();
     REQUIRE( !m_shutdown );
@@ -220,6 +225,57 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     app.state( stateCodes::POWERON );
     REQUIRE( app.appLogic() < 0 );
     REQUIRE( app.state() == stateCodes::FAILURE );
+}
+
+/// Verify the default and configured waits before CLI setup and polling at startup and reconnect.
+/** \ingroup trippLitePDU_unit_test */
+TEST_CASE( "PDU waits after each successful login", "[trippLitePDU]" )
+{
+    // clang-format off
+    #ifdef TRIPPLITEPDU_TEST_DOXYGEN_REF
+    trippLitePDU::setupConfig(); trippLitePDU::loadConfigImpl(); trippLitePDU::appLogic();
+    trippLitePDU::devLogin(); trippLitePDU::devPostLogin(); trippLitePDU::devStatus();
+    #endif
+    // clang-format on
+    using Clock                      = std::chrono::steady_clock;
+    const auto [waitConfig, seconds] = GENERATE( ( std::pair{ "", 5 } ), ( std::pair{ "postLoginWait=30\n", 30 } ) );
+    const auto wait                  = std::chrono::seconds( seconds );
+
+    g_faults = {};
+    Fixture app;
+    app.configText( std::format( "[device]\npowerAlertVersion=1\n{}[camera]\noutlets=1,8\n", waitConfig ) );
+    app.loadConfig();
+    REQUIRE( !app.m_shutdown );
+    REQUIRE( app.appStartup() == 0 );
+    g_faults.m_status = status();
+
+    for( int login = 0; login < 2; ++login )
+    {
+        g_faults.m_commands.clear();
+        const auto beforeLogin = Clock::now();
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::LOGGEDIN );
+        REQUIRE( g_faults.m_commands.empty() );
+        REQUIRE( !app.m_pduValid );
+        REQUIRE( app.m_postLoginDeadline >= beforeLogin + wait );
+        REQUIRE( app.m_postLoginDeadline <= Clock::now() + wait );
+        const auto deadline = app.m_postLoginDeadline;
+
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::LOGGEDIN );
+        REQUIRE( app.m_postLoginDeadline == deadline );
+        REQUIRE( g_faults.m_commands.empty() );
+
+        app.m_postLoginDeadline = Clock::time_point::min();
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::READY );
+        REQUIRE( app.m_pduValid );
+        REQUIRE( g_faults.m_commands == std::vector<std::string>{ "E\n", "devstatus\n" } );
+
+        g_faults.m_transportResults = { TTY_E_ERRORONREAD };
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::NOTCONNECTED );
+    }
 }
 
 /// Assert correct one-based wire commands and all status read/re-read outcomes.

@@ -7,6 +7,7 @@
 #ifndef trippLitePDU_hpp
 #define trippLitePDU_hpp
 
+#include <chrono>
 #include <format>
 #include <string_view>
 
@@ -44,6 +45,9 @@ namespace app
  * The app monitors line frequency, input voltage, and output current. It evaluates electrical thresholds
  * only after parsing a complete sample from the current status reply.
  *
+ * By default the app waits five seconds after each login before CLI setup and status polling.
+ * Set `device.postLoginWait` in seconds to override the delay.
+ *
  * \todo need username and secure password handling
  * \todo need to recognize signals in tty polls and not return errors, etc.
  * \todo research load warnings
@@ -67,6 +71,9 @@ class trippLitePDU : public MagAOXApp<>,
     std::string m_devicePassFile;     ///< Password-file path relative to the secrets directory
     int         m_deviceVersion{ 0 }; ///< Version 0 = the old PDUs, version 1 = new PDUMH15NET2LX, which is a new login
                                       ///< procedure to get to the CLI.
+
+    /// Seconds to wait after each successful login before issuing commands.
+    int m_postLoginWait{ 5 };
 
     float m_freqLowWarn{ 59 };  ///< The low-frequency warning threshold
     float m_freqHighWarn{ 61 }; ///< The high-frequency warning threshold
@@ -95,6 +102,9 @@ class trippLitePDU : public MagAOXApp<>,
 #ifndef XWC_SIM_MODE
     tty::telnetConn m_telnetConn; ///< The telnet connection manager
 #endif
+
+    /// Earliest time to finish setup for the current login.
+    std::chrono::steady_clock::time_point m_postLoginDeadline{};
 
     std::string m_status;         ///< The device status
     float       m_frequency{ 0 }; ///< The line frequency reported by the device.
@@ -310,6 +320,15 @@ void trippLitePDU::setupConfig()
                 false,
                 "int",
                 "The device network interface version.  0 is PDU..., 1 is newer LX platform." );
+    config.add( "device.postLoginWait",
+                "",
+                "device.postLoginWait",
+                argType::Required,
+                "device",
+                "postLoginWait",
+                false,
+                "int",
+                "Seconds to wait after each successful login before CLI setup and polling. Default is 5." );
 
     dev::ioDevice::setupConfig( config );
 
@@ -471,6 +490,12 @@ inline int trippLitePDU::loadConfigImpl( mx::app::appConfigurator &config )
     config( m_deviceUsername, "device.username" );
     config( m_devicePassFile, "device.passfile" );
     config( m_deviceVersion, "device.powerAlertVersion" );
+    config( m_postLoginWait, "device.postLoginWait" );
+
+    if( m_postLoginWait < 0 )
+    {
+        return log<text_log, -1>( "device.postLoginWait must be nonnegative", logPrio::LOG_ERROR );
+    }
 
     if( dev::ioDevice::loadConfig( config ) < 0 )
     {
@@ -569,6 +594,7 @@ int trippLitePDU::appLogic()
 
         if( rv == 0 )
         {
+            m_postLoginDeadline = std::chrono::steady_clock::now() + std::chrono::seconds( m_postLoginWait );
             state( stateCodes::LOGGEDIN );
         }
         else
@@ -588,6 +614,11 @@ int trippLitePDU::appLogic()
 
     if( state() == stateCodes::LOGGEDIN )
     {
+        if( std::chrono::steady_clock::now() < m_postLoginDeadline )
+        {
+            return 0;
+        }
+
         int rv = devPostLogin();
 
         if( rv < 0 )

@@ -32,7 +32,7 @@ TEST_CASE( "PDU simulator production dispatch", "[trippLitePDU][simulator]" )
     // clang-format on
     outletHarness::g_faults = {};
     outletHarness::Controller<MagAOX::app::trippLitePDU> app;
-    app.configText( "[camera]\noutlet=1\n" );
+    app.configText( "[device]\npostLoginWait=0\n[camera]\noutlet=1\n" );
     app.loadConfig();
     REQUIRE( !app.m_shutdown );
     REQUIRE( app.appStartup() == 0 );
