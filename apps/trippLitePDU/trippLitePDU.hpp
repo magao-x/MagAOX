@@ -1,12 +1,15 @@
 /** \file trippLitePDU.hpp
  * \brief The MagAO-X Tripp Lite Power Distribution Unit controller.
  *
- *
  * \ingroup trippLitePDU_files
  */
 
 #ifndef trippLitePDU_hpp
 #define trippLitePDU_hpp
+
+#include <chrono>
+#include <format>
+#include <string_view>
 
 #include "../../libMagAOX/libMagAOX.hpp" //Note this is included on command line to trigger pch
 #include "../../magaox_git_version.h"
@@ -39,12 +42,15 @@ namespace app
 /** The device outlets are organized into channels.  See \ref dev::outletController for details of configuring the
  * channels.
  *
- * The line frequency and voltage, and the total load on the PDU, are monitored.
+ * The app monitors line frequency, input voltage, and output current. It evaluates electrical thresholds
+ * only after parsing a complete sample from the current status reply.
+ *
+ * By default the app waits five seconds after each login before CLI setup and status polling.
+ * Set `device.postLoginWait` in seconds to override the delay.
  *
  * \todo need username and secure password handling
  * \todo need to recognize signals in tty polls and not return errors, etc.
  * \todo research load warnings
- * \todo load warnings/crit values can be logged on parse errors -- make this an issue
  * \todo segfaults if device can not be reached on network -- make this an issue
  *
  * \ingroup trippLitePDU
@@ -65,6 +71,9 @@ class trippLitePDU : public MagAOXApp<>,
     std::string m_devicePassFile;     ///< Password-file path relative to the secrets directory
     int         m_deviceVersion{ 0 }; ///< Version 0 = the old PDUs, version 1 = new PDUMH15NET2LX, which is a new login
                                       ///< procedure to get to the CLI.
+
+    /// Seconds to wait after each successful login before issuing commands.
+    int m_postLoginWait{ 5 };
 
     float m_freqLowWarn{ 59 };  ///< The low-frequency warning threshold
     float m_freqHighWarn{ 61 }; ///< The high-frequency warning threshold
@@ -94,6 +103,9 @@ class trippLitePDU : public MagAOXApp<>,
     tty::telnetConn m_telnetConn; ///< The telnet connection manager
 #endif
 
+    /// Earliest time to finish setup for the current login.
+    std::chrono::steady_clock::time_point m_postLoginDeadline{};
+
     std::string m_status;         ///< The device status
     float       m_frequency{ 0 }; ///< The line frequency reported by the device.
     float       m_voltage{ 0 };   ///< The line voltage reported by the device.
@@ -104,6 +116,15 @@ class trippLitePDU : public MagAOXApp<>,
 
     /// Whether the most recent status acquisition supplied a complete electrical sample.
     bool m_pduValid{ false };
+
+    /// Last failed connection result, cleared by a successful connection.
+    int m_lastConnectError{ 0 };
+
+    /// System error associated with the last failed connection.
+    int m_lastConnectErrno{ 0 };
+
+    /// Last parser result, cleared on disconnect or successful parsing.
+    int m_lastParseError{ 0 };
 
     /// Last recorded electrical sample for per-instance change suppression.
     std::vector<float> m_lastPDUSample;
@@ -121,10 +142,10 @@ class trippLitePDU : public MagAOXApp<>,
     typedef dev::telemeter<trippLitePDU> telemeterT;
 
   public:
-    /// Default c'tor.
+    /// Set the outlet numbering, command delay, and polling defaults.
     trippLitePDU();
 
-    /// D'tor, declared and defined for noexcept.
+    /// Destroy the PDU controller.
     ~trippLitePDU() noexcept
     {
     }
@@ -134,10 +155,10 @@ class trippLitePDU : public MagAOXApp<>,
      * @{
      */
 
-    /// Setup the configuration system (called by MagAOXApp::setup())
+    /// Register the device, electrical limits, outlet, and telemetry configuration.
     virtual void setupConfig();
 
-    /// load the configuration system results (called by MagAOXApp::setup())
+    /// Load configuration and request shutdown if it is invalid.
     virtual void loadConfig();
 
     /// Load app and helper configuration, propagating invalid configuration.
@@ -155,13 +176,10 @@ class trippLitePDU : public MagAOXApp<>,
     /// Force an observed outlet-state snapshot for the telemetry scheduler.
     int recordTelem( const telem_outlet *type /**< [in] unused type selector */ );
 
-    /// Startup functions
-    /** Setsup the INDI vars.
-     * Checks if the device was found during loadConfig.
-     */
+    /// Register INDI properties and start telemetry before the first connection attempt.
     virtual int appStartup();
 
-    /// Implementation of the FSM for the tripp lite PDU.
+    /// Connect, log in, and poll the PDU as its state permits.
     virtual int appLogic();
 
     /// Shut down application telemetry.
@@ -182,11 +200,11 @@ class trippLitePDU : public MagAOXApp<>,
      */
     virtual int updateOutletState( int outletNum /**< [in] the outlet number to update */ );
 
-    /// Queries the device to find the state of each outlet, as well as other parameters.
-    /** Sends `devstatus` to the device, and parses the result.
+    /// Poll the outlet states and electrical measurements.
+    /** Sends `devstatus`, parses the result, and sets \ref m_pduValid for a complete electrical sample.
      *
-     * \returns 0 on success
-     * \returns -1 on error
+     * \returns 0 if polling can continue, including after a recoverable status failure.
+     * \returns -1 if recording the failure to telemetry fails.
      */
     virtual int updateOutletStates();
 
@@ -218,28 +236,31 @@ class trippLitePDU : public MagAOXApp<>,
     /// Log in using the selected PowerAlert prompt protocol.
     int devLogin();
 
-    /// Enter the CLI when the selected PowerAlert version requires it.
-    void devPostLogin();
+    /// Enter the CLI and wait for its prompt when the selected PowerAlert version requires it.
+    /** \returns 0 on success or the transport error code on failure. */
+    int devPostLogin();
 
     /// Get a status response, returning one for a deferred successful re-read.
     int devStatus( std::string &strRead /**< [out] raw device status response */ );
 
     /// Parse the PDU devstatus response.
-    /**
-     * \returns 0 on success
+    /** A complete electrical sample requires input voltage, input frequency, and output current in the same reply.
+     *
+     * \returns 0 if parsing succeeds, including replies with missing measurements.
      * \returns \<0 on error, with value indicating location of error.
      */
-    int parsePDUStatus( std::string &strRead /**< [in] raw response to parse */ );
+    int parsePDUStatus( std::string      &strRead /**< [in] raw response to parse */,
+                        std::string_view *line /**< [out] optional view of the last line examined in strRead */
+                        = nullptr );
 
     ///@}
 
-    /// Log configured voltage/frequency/current threshold violations.
+    /// Log electrical threshold violations from the current complete sample.
     void updateAlarmsAndWarnings();
 
   protected:
-    // declare our properties
-    pcf::IndiProperty m_indiP_status; ///< The device's status string
-    pcf::IndiProperty m_indiP_load;   ///< The line and load characteristics
+    pcf::IndiProperty m_indiP_status; ///< Publishes the device's status string.
+    pcf::IndiProperty m_indiP_load;   ///< Publishes the measured frequency, voltage, and current.
 
 #ifdef XWC_SIM_MODE
 
@@ -299,6 +320,15 @@ void trippLitePDU::setupConfig()
                 false,
                 "int",
                 "The device network interface version.  0 is PDU..., 1 is newer LX platform." );
+    config.add( "device.postLoginWait",
+                "",
+                "device.postLoginWait",
+                argType::Required,
+                "device",
+                "postLoginWait",
+                false,
+                "int",
+                "Seconds to wait after each successful login before CLI setup and polling. Default is 5." );
 
     dev::ioDevice::setupConfig( config );
 
@@ -460,9 +490,17 @@ inline int trippLitePDU::loadConfigImpl( mx::app::appConfigurator &config )
     config( m_deviceUsername, "device.username" );
     config( m_devicePassFile, "device.passfile" );
     config( m_deviceVersion, "device.powerAlertVersion" );
+    config( m_postLoginWait, "device.postLoginWait" );
+
+    if( m_postLoginWait < 0 )
+    {
+        return log<text_log, -1>( "device.postLoginWait must be nonnegative", logPrio::LOG_ERROR );
+    }
 
     if( dev::ioDevice::loadConfig( config ) < 0 )
+    {
         return -1;
+    }
 
     config( m_freqLowWarn, "limits.freqLowWarn" );
     config( m_freqHighWarn, "limits.freqHighWarn" );
@@ -483,7 +521,9 @@ inline int trippLitePDU::loadConfigImpl( mx::app::appConfigurator &config )
     config( m_currEmerg, "limits.currEmerg" );
 
     if( dev::outletController<trippLitePDU>::loadConfig( config ) < 0 )
+    {
         return -1;
+    }
     TELEMETER_LOAD_CONFIG( config );
     return 0;
 }
@@ -494,7 +534,7 @@ int trippLitePDU::appStartup()
     log<text_log>( "XWC_SIM_MODE active" );
 #endif
 
-    // set up the  INDI properties
+    // Register device status and electrical measurements.
     REG_INDI_NEWPROP_NOCB( m_indiP_status, "status", pcf::IndiProperty::Text );
     m_indiP_status.add( pcf::IndiElement( "value" ) );
 
@@ -517,42 +557,34 @@ int trippLitePDU::appStartup()
 int trippLitePDU::appLogic()
 {
     TELEMETER_APP_LOGIC;
+
     if( state() == stateCodes::NOTCONNECTED )
     {
-        static int lastrv    = 0; // Used to handle a change in error within the same state.  Make general?
-        static int lasterrno = 0;
-
         int rv = devConnect();
 
-        if( rv == 0 )
+        if( rv < 0 )
         {
-            state( stateCodes::CONNECTED );
+            int connectErrno = ( rv == TELNET_E_SOCKET || rv == TELNET_E_BIND || rv == TELNET_E_CONNECT ) ? errno : 0;
 
-            if( !stateLogged() )
+            if( rv != m_lastConnectError || connectErrno != m_lastConnectErrno )
             {
-                std::string logs = "Connected to " + m_deviceAddr + ":" + m_devicePort;
-                log<text_log>( logs );
+                log<software_error>( { connectErrno,
+                                       rv,
+                                       "Failed to connect to " + m_deviceAddr + ":" + m_devicePort + ": " +
+                                           tty::ttyErrorString( rv ) } );
+                m_lastConnectError = rv;
+                m_lastConnectErrno = connectErrno;
             }
-            lastrv    = rv;
-            lasterrno = errno;
-        }
-        else
-        {
-            if( !stateLogged() )
-            {
-                log<text_log>( { "Failed to connect to " + m_deviceAddr + ":" + m_devicePort }, logPrio::LOG_ERROR );
-            }
-            if( rv != lastrv )
-            {
-                log<software_error>( { __FILE__, __LINE__, 0, rv, tty::ttyErrorString( rv ) } );
-                lastrv = rv;
-            }
-            if( errno != lasterrno )
-            {
-                log<software_error>( { __FILE__, __LINE__, errno } );
-                lasterrno = errno;
-            }
+
             return 0;
+        }
+
+        m_lastConnectError = 0;
+        state( stateCodes::CONNECTED );
+
+        if( !stateLogged() )
+        {
+            log<text_log>( "Connected to " + m_deviceAddr + ":" + m_devicePort );
         }
     }
 
@@ -562,6 +594,7 @@ int trippLitePDU::appLogic()
 
         if( rv == 0 )
         {
+            m_postLoginDeadline = std::chrono::steady_clock::now() + std::chrono::seconds( m_postLoginWait );
             state( stateCodes::LOGGEDIN );
         }
         else
@@ -581,7 +614,19 @@ int trippLitePDU::appLogic()
 
     if( state() == stateCodes::LOGGEDIN )
     {
-        devPostLogin();
+        if( std::chrono::steady_clock::now() < m_postLoginDeadline )
+        {
+            return 0;
+        }
+
+        int rv = devPostLogin();
+
+        if( rv < 0 )
+        {
+            log<software_error>( { 0, rv, "Could not enter the PowerAlert CLI: " + tty::ttyErrorString( rv ) } );
+            state( stateCodes::NOTCONNECTED );
+            return 0;
+        }
 
         state( stateCodes::READY );
     }
@@ -598,11 +643,19 @@ int trippLitePDU::appLogic()
         int rv = updateOutletStates();
 
         if( rv < 0 )
+        {
             return log<software_error, -1>();
+        }
 
-        updateAlarmsAndWarnings();
+        if( m_pduValid )
+        {
+            updateAlarmsAndWarnings();
+        }
+
         if( recordOutletStates() < 0 || recordPDU() < 0 )
+        {
             return -1;
+        }
 
         return 0;
     }
@@ -614,7 +667,6 @@ int trippLitePDU::appLogic()
 
 int trippLitePDU::appShutdown()
 {
-    // don't bother
     TELEMETER_APP_SHUTDOWN;
     return 0;
 }
@@ -628,19 +680,21 @@ int trippLitePDU::updateOutletState( int outletNum )
 
 int trippLitePDU::updateOutletStates()
 {
-    int         rv;
     std::string strRead;
-
-    rv = devStatus( strRead );
+    int         rv = devStatus( strRead );
 
     if( rv < 0 )
     {
-        log<software_error>( "error getting device status" );
         state( stateCodes::NOTCONNECTED );
-        m_pduValid = false;
+        m_pduValid       = false;
+        m_lastParseError = 0;
         setAllOutletStates( OUTLET_STATE_UNKNOWN );
+
         if( recordOutletStates() < 0 )
+        {
             return -1;
+        }
+
         return recordPDU();
     }
 
@@ -650,7 +704,8 @@ int trippLitePDU::updateOutletStates()
         return recordPDU(); // The deferred response is not a new parsed measurement.
     }
 
-    rv = parsePDUStatus( strRead );
+    std::string_view lastLine;
+    rv = parsePDUStatus( strRead, &lastLine );
 
     if( rv == 0 )
     {
@@ -664,11 +719,32 @@ int trippLitePDU::updateOutletStates()
 
         dev::outletController<trippLitePDU>::updateINDI();
     }
-    else
+    else if( rv != m_lastParseError )
     {
-        log<software_error>( { 0, rv, "parse error" } );
+        constexpr size_t maxLoggedLine = 120;
+        std::string      message       = "devstatus parse error, rejected line: ";
+
+        for( unsigned char byte : lastLine.substr( 0, maxLoggedLine ) )
+        {
+            if( byte >= ' ' && byte <= '~' )
+            {
+                message += static_cast<char>( byte );
+            }
+            else
+            {
+                message += std::format( "\\x{:02x}", byte );
+            }
+        }
+
+        if( lastLine.size() > maxLoggedLine )
+        {
+            message += "...";
+        }
+
+        log<software_error>( { 0, rv, message } );
     }
 
+    m_lastParseError = rv;
     return 0;
 }
 
@@ -713,7 +789,9 @@ int trippLitePDU::turnOutletOff( int outletNum )
 #endif
 
     if( rv < 0 )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, 0, rv, "telnet error" } );
+    }
 
     return 0;
 }
@@ -751,7 +829,7 @@ int trippLitePDU::devLogin()
 #endif
 }
 
-void trippLitePDU::devPostLogin()
+int trippLitePDU::devPostLogin()
 {
 
 #ifndef XWC_SIM_MODE
@@ -759,8 +837,8 @@ void trippLitePDU::devPostLogin()
     // For newer version of power alert we need to select C.L.I.
     if( m_deviceVersion > 0 )
     {
-        m_telnetConn.writeRead( "E\n", false, m_writeTimeout, m_readTimeout );
         m_telnetConn.m_prompt = "$> ";
+        return m_telnetConn.writeRead( "E\n", false, m_writeTimeout, m_readTimeout );
     }
 
 #else
@@ -768,6 +846,8 @@ void trippLitePDU::devPostLogin()
     m_simulator.postLogin();
 
 #endif
+
+    return 0;
 }
 
 int trippLitePDU::devStatus( std::string &strRead )
@@ -811,11 +891,16 @@ int trippLitePDU::devStatus( std::string &strRead )
 #endif
 }
 
-int trippLitePDU::parsePDUStatus( std::string &strRead )
+int trippLitePDU::parsePDUStatus( std::string &strRead, std::string_view *line )
 {
     m_pduValid         = false;
     bool   haveVoltage = false, haveFrequency = false, haveCurrent = false;
     size_t curpos = 0;
+
+    if( line )
+    {
+        *line = {};
+    }
 
     curpos = strRead.find_first_of( "\r\n", curpos );
 
@@ -826,7 +911,9 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
         size_t eol = strRead.find_first_of( "\r\n", curpos );
 
         if( eol == std::string::npos )
+        {
             eol = strRead.size();
+        }
 
         if( eol == curpos )
         {
@@ -834,16 +921,25 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
             continue;
         }
 
+        if( line )
+        {
+            *line = std::string_view( strRead ).substr( curpos, eol - curpos );
+        }
+
         sstr   = strRead.substr( curpos, eol - curpos );
         curpos = eol + 1;
 
         if( sstr[0] == '-' || sstr[0] == '0' || sstr[0] == 'L' || sstr[0] == ' ' || sstr[0] == 'D' || sstr[0] == '$' )
+        {
             continue;
+        }
 
         if( sstr[0] == 'I' )
         {
             if( sstr.size() <= 6 )
+            {
                 return -14;
+            }
             if( sstr[6] == 'V' )
             {
                 size_t begin = sstr.find( ' ', 6 );
@@ -867,10 +963,14 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
                 std::istringstream value( sstr.substr( begin, end - begin ) );
                 float              V;
                 if( !( value >> V ) )
+                {
                     return -16;
+                }
                 value >> std::ws;
                 if( !value.eof() )
+                {
                     return -16;
+                }
                 m_voltage   = V;
                 haveVoltage = true;
             }
@@ -898,20 +998,28 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
                 std::istringstream value( sstr.substr( begin, end - begin ) );
                 float              F;
                 if( !( value >> F ) )
+                {
                     return -17;
+                }
                 value >> std::ws;
                 if( !value.eof() )
+                {
                     return -17;
+                }
                 m_frequency   = F;
                 haveFrequency = true;
             }
             else
+            {
                 return -1;
+            }
         }
         else if( sstr[0] == 'O' )
         {
             if( sstr.size() <= 8 )
+            {
                 return -15;
+            }
             if( sstr[7] == 'C' )
             {
                 size_t begin = sstr.find( ' ', 7 );
@@ -935,10 +1043,14 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
                 std::istringstream value( sstr.substr( begin, end - begin ) );
                 float              C;
                 if( !( value >> C ) )
+                {
                     return -18;
+                }
                 value >> std::ws;
                 if( !value.eof() )
+                {
                     return -18;
+                }
                 m_current   = C;
                 haveCurrent = true;
             }
@@ -1108,10 +1220,14 @@ inline int trippLitePDU::recordTelem( const telem_pdu * )
 inline int trippLitePDU::recordPDU( bool force )
 {
     if( !force && m_pduTelemRecorded && m_lastPDUValid == m_pduValid && m_lastPDUSample == m_pduSample )
+    {
         return 0;
+    }
     int rv = telem<telem_pdu>( { m_pduSample[0], m_pduSample[1], m_pduSample[2], m_pduValid } );
     if( rv < 0 )
+    {
         return rv;
+    }
     m_lastPDUSample    = m_pduSample;
     m_lastPDUValid     = m_pduValid;
     m_pduTelemRecorded = true;

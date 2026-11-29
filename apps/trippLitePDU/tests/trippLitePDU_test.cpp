@@ -41,6 +41,10 @@ struct Fixture : Controller<trippLitePDU>
     using trippLitePDU::m_deviceUsername;
     using trippLitePDU::m_deviceVersion;
     using trippLitePDU::m_telnetConn;
+
+    /// Control the deadline for post-login setup without sleeping.
+    using trippLitePDU::m_postLoginDeadline;
+
     /// Access complete-sample telemetry validity/cache for exact failure injection.
     using trippLitePDU::m_pduSample;
     using trippLitePDU::m_pduTelemRecorded;
@@ -49,18 +53,21 @@ struct Fixture : Controller<trippLitePDU>
     bool m_failUpdate{ false };
     /// Preserve the real update unless its failure is selected.
     int updateOutletStates() override;
-    /// Load the standard one-based physical outlet example.
+    /// Load the standard one-based physical outlet example with immediate polling.
     void configure();
 };
 int Fixture::updateOutletStates()
 {
     if( m_failUpdate )
+    {
         return -1;
+    }
     return trippLitePDU::updateOutletStates();
 }
 void Fixture::configure()
 {
     configText( "[device]\naddress=test-address\nport=23\nusername=test-user\npassfile=test-secret\n"
+                "postLoginWait=0\n"
                 "[camera]\noutlets=1,8\n" );
     loadConfig();
     REQUIRE( !m_shutdown );
@@ -115,7 +122,9 @@ TEST_CASE( "PDU configuration and lifecycle failure contracts", "[trippLitePDU]"
         g_faults.m_telemResults[call] = -1;
         app.configText( "[camera]\noutlet=1\n" );
         if( call == 0 )
+        {
             REQUIRE( app.m_shutdown );
+        }
         else if( call == 1 )
         {
             app.loadConfig();
@@ -125,9 +134,13 @@ TEST_CASE( "PDU configuration and lifecycle failure contracts", "[trippLitePDU]"
         {
             REQUIRE( app.loadConfigImpl( app.config ) == 0 );
             if( call == 2 )
+            {
                 REQUIRE( app.appStartup() < 0 );
+            }
             else
+            {
                 REQUIRE( app.appShutdown() == 0 );
+            }
         }
     }
     g_faults = {};
@@ -150,16 +163,26 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     Fixture app;
     app.configure();
     REQUIRE( app.appStartup() == 0 );
+
     g_faults.m_status           = status();
-    g_faults.m_transportResults = { -1 };
-    errno                       = EIO;
+    g_faults.m_transportResults = { TELNET_E_CONNECT };
+    errno                       = EHOSTUNREACH;
     REQUIRE( app.appLogic() == 0 );
     REQUIRE( app.state() == stateCodes::NOTCONNECTED );
-    g_faults.m_transportResults = { -1 };
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "Failed to connect to test-address:23" ) != std::string::npos );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "ERRNO: " + std::to_string( EHOSTUNREACH ) ) != std::string::npos );
+
+    g_faults.m_transportResults = { TELNET_E_CONNECT };
+    errno                       = EHOSTUNREACH;
     REQUIRE( app.appLogic() == 0 );
-    g_faults.m_transportResults = { -2 };
-    errno                       = ENOSPC;
+    REQUIRE( g_faults.m_logs.size() == 1 );
+
+    g_faults.m_transportResults = { TELNET_E_CONNECT };
+    errno                       = ECONNREFUSED;
     REQUIRE( app.appLogic() == 0 );
+    REQUIRE( g_faults.m_logs.size() == 2 );
+
     g_faults.m_transportResults = { 0, TELNET_E_LOGINTIMEOUT };
     REQUIRE( app.appLogic() == 0 );
     REQUIRE( app.state() == stateCodes::NOTCONNECTED );
@@ -172,8 +195,17 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     REQUIRE( app.m_pduValid );
     REQUIRE( app.outletState( 0 ) == OUTLET_STATE_ON );
     REQUIRE( g_faults.m_loginPrompt.empty() );
+
     app.m_deviceVersion = 1;
     app.state( stateCodes::NOTCONNECTED );
+    g_faults.m_commands.clear();
+    g_faults.m_transportResults = { 0, 0, TTY_E_TIMEOUTONREADPOLL };
+    REQUIRE( app.appLogic() == 0 );
+    REQUIRE( app.state() == stateCodes::NOTCONNECTED );
+    REQUIRE( g_faults.m_commands == std::vector<std::string>{ "E\n" } );
+    REQUIRE( g_faults.m_prompt == "$> " );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "Could not enter the PowerAlert CLI" ) != std::string::npos );
+
     REQUIRE( app.appLogic() == 0 );
     REQUIRE( app.state() == stateCodes::READY );
     REQUIRE( g_faults.m_loginPrompt == "login:" );
@@ -185,10 +217,65 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     app.m_failUpdate = true;
     REQUIRE( app.appLogic() < 0 );
     app.m_failUpdate = false;
-    contended( app.m_indiMutex, [&] { REQUIRE( app.appLogic() == 0 ); } );
+    contended( app.m_indiMutex,
+               [&]
+               {
+                   REQUIRE( app.appLogic() == 0 );
+               } );
     app.state( stateCodes::POWERON );
     REQUIRE( app.appLogic() < 0 );
     REQUIRE( app.state() == stateCodes::FAILURE );
+}
+
+/// Verify the default and configured waits before CLI setup and polling at startup and reconnect.
+/** \ingroup trippLitePDU_unit_test */
+TEST_CASE( "PDU waits after each successful login", "[trippLitePDU]" )
+{
+    // clang-format off
+    #ifdef TRIPPLITEPDU_TEST_DOXYGEN_REF
+    trippLitePDU::setupConfig(); trippLitePDU::loadConfigImpl(); trippLitePDU::appLogic();
+    trippLitePDU::devLogin(); trippLitePDU::devPostLogin(); trippLitePDU::devStatus();
+    #endif
+    // clang-format on
+    using Clock                      = std::chrono::steady_clock;
+    const auto [waitConfig, seconds] = GENERATE( ( std::pair{ "", 5 } ), ( std::pair{ "postLoginWait=30\n", 30 } ) );
+    const auto wait                  = std::chrono::seconds( seconds );
+
+    g_faults = {};
+    Fixture app;
+    app.configText( std::format( "[device]\npowerAlertVersion=1\n{}[camera]\noutlets=1,8\n", waitConfig ) );
+    app.loadConfig();
+    REQUIRE( !app.m_shutdown );
+    REQUIRE( app.appStartup() == 0 );
+    g_faults.m_status = status();
+
+    for( int login = 0; login < 2; ++login )
+    {
+        g_faults.m_commands.clear();
+        const auto beforeLogin = Clock::now();
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::LOGGEDIN );
+        REQUIRE( g_faults.m_commands.empty() );
+        REQUIRE( !app.m_pduValid );
+        REQUIRE( app.m_postLoginDeadline >= beforeLogin + wait );
+        REQUIRE( app.m_postLoginDeadline <= Clock::now() + wait );
+        const auto deadline = app.m_postLoginDeadline;
+
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::LOGGEDIN );
+        REQUIRE( app.m_postLoginDeadline == deadline );
+        REQUIRE( g_faults.m_commands.empty() );
+
+        app.m_postLoginDeadline = Clock::time_point::min();
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::READY );
+        REQUIRE( app.m_pduValid );
+        REQUIRE( g_faults.m_commands == std::vector<std::string>{ "E\n", "devstatus\n" } );
+
+        g_faults.m_transportResults = { TTY_E_ERRORONREAD };
+        REQUIRE( app.appLogic() == 0 );
+        REQUIRE( app.state() == stateCodes::NOTCONNECTED );
+    }
 }
 
 /// Assert correct one-based wire commands and all status read/re-read outcomes.
@@ -225,11 +312,15 @@ TEST_CASE( "PDU production control traffic and status retries", "[trippLitePDU]"
         g_faults.m_transportResults = { timeout, -1 };
         REQUIRE( app.devStatus( text ) < 0 );
     }
-    g_faults.m_transportResults = { -1 };
+    g_faults.m_logs.clear();
+    g_faults.m_transportResults = { TTY_E_TIMEOUTONREADPOLL, TTY_E_TIMEOUTONREADPOLL };
     REQUIRE( app.updateOutletStates() == 0 );
     REQUIRE( !app.m_pduValid );
     REQUIRE( app.state() == stateCodes::NOTCONNECTED );
     REQUIRE( app.outletState( 0 ) == OUTLET_STATE_UNKNOWN );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "timed out on re-read" ) != std::string::npos );
+
     g_faults.m_transportResults = { TTY_E_TIMEOUTONREAD, 0 };
     REQUIRE( app.updateOutletStates() == 0 );
     REQUIRE( !app.m_pduValid );
@@ -296,7 +387,9 @@ TEST_CASE( "PDU parser rejects malformed samples without valid partial telemetry
     REQUIRE( app.parsePDUStatus( report ) == 0 );
     REQUIRE( app.m_pduValid );
     for( int n = 0; n < 8; ++n )
+    {
         REQUIRE( app.outletState( n ) == OUTLET_STATE_OFF );
+    }
     report = "header\nOutlets On: 0 9 bad 2\n";
     REQUIRE( app.parsePDUStatus( report ) == 0 );
     REQUIRE( !app.m_pduValid );
@@ -307,6 +400,41 @@ TEST_CASE( "PDU parser rejects malformed samples without valid partial telemetry
     report = "header\nInput Voltage: 120 V\n";
     REQUIRE( app.parsePDUStatus( report ) == 0 );
     REQUIRE( !app.m_pduValid );
+}
+
+/// Verify a repeated parser failure reports its rejected line once and is logged again after recovery.
+/** \ingroup trippLitePDU_unit_test */
+TEST_CASE( "PDU reports repeated status parse failures once", "[trippLitePDU]" )
+{
+    // clang-format off
+    #ifdef TRIPPLITEPDU_TEST_DOXYGEN_REF
+    trippLitePDU::updateOutletStates(); trippLitePDU::parsePDUStatus();
+    #endif
+    // clang-format on
+    g_faults = {};
+    Fixture app;
+    app.configure();
+    REQUIRE( app.appStartup() == 0 );
+
+    const std::string rejected = "header\n\x1bUnexpected reply\n";
+    g_faults.m_status          = rejected;
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( !app.m_pduValid );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "CODE: -13" ) != std::string::npos );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "rejected line: \\x1bUnexpected reply" ) != std::string::npos );
+
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+
+    g_faults.m_status = status();
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( app.m_pduValid );
+
+    g_faults.m_status = rejected;
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( !app.m_pduValid );
+    REQUIRE( g_faults.m_logs.size() == 2 );
 }
 
 /// Verify every warning/alert/emergency threshold and exact boundary priorities.
@@ -377,7 +505,42 @@ TEST_CASE( "PDU alarms use measured values and configured thresholds", "[trippLi
     REQUIRE( g_faults.m_logs.empty() );
 }
 
-/// Check actual initial/change/forced electrical/outlet payloads and record/schedule failures.
+/// Verify the first complete status reply enables electrical alarms after a partial startup reply.
+/** \ingroup trippLitePDU_unit_test */
+TEST_CASE( "PDU electrical alarms require a complete status sample", "[trippLitePDU]" )
+{
+    // clang-format off
+    #ifdef TRIPPLITEPDU_TEST_DOXYGEN_REF
+    trippLitePDU::appLogic(); trippLitePDU::updateAlarmsAndWarnings();
+    #endif
+    // clang-format on
+    g_faults = {};
+    Fixture app;
+    app.configure();
+    REQUIRE( app.appStartup() == 0 );
+
+    g_faults.m_status = "header\nInput Frequency: 60 Hz\nOutlets On: 1 8\n";
+    REQUIRE( app.appLogic() == 0 );
+    REQUIRE( app.state() == stateCodes::READY );
+    REQUIRE( !app.m_pduValid );
+    REQUIRE( app.outletState( 0 ) == OUTLET_STATE_ON );
+    REQUIRE( std::none_of( g_faults.m_logs.begin(),
+                           g_faults.m_logs.end(),
+                           []( const Log &entry )
+                           {
+                               return entry.m_priority <= flatlogs::logPrio::LOG_WARNING;
+                           } ) );
+
+    g_faults.m_logs.clear();
+    g_faults.m_status = status( 60, 101 );
+    REQUIRE( app.appLogic() == 0 );
+    REQUIRE( app.m_pduValid );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs[0].m_priority == flatlogs::logPrio::LOG_ALERT );
+    REQUIRE( g_faults.m_logs[0].m_message.starts_with( "Voltage is " ) );
+}
+
+/// Check electrical and outlet records at startup, on change, and when forced, including recording failures.
 /** \ingroup trippLitePDU_unit_test */
 TEST_CASE( "PDU telemetry distinguishes complete samples and invalidation", "[trippLitePDU]" )
 {
