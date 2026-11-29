@@ -458,7 +458,9 @@ inline int trippLitePDU::loadConfigImpl( mx::app::appConfigurator &config )
     config( m_deviceVersion, "device.powerAlertVersion" );
 
     if( dev::ioDevice::loadConfig( config ) < 0 )
+    {
         return -1;
+    }
 
     config( m_freqLowWarn, "limits.freqLowWarn" );
     config( m_freqHighWarn, "limits.freqHighWarn" );
@@ -479,7 +481,9 @@ inline int trippLitePDU::loadConfigImpl( mx::app::appConfigurator &config )
     config( m_currEmerg, "limits.currEmerg" );
 
     if( dev::outletController<trippLitePDU>::loadConfig( config ) < 0 )
+    {
         return -1;
+    }
     TELEMETER_LOAD_CONFIG( config );
     return 0;
 }
@@ -594,7 +598,9 @@ int trippLitePDU::appLogic()
         int rv = updateOutletStates();
 
         if( rv < 0 )
+        {
             return log<software_error, -1>();
+        }
 
         if( m_pduValid )
         {
@@ -602,7 +608,9 @@ int trippLitePDU::appLogic()
         }
 
         if( recordOutletStates() < 0 || recordPDU() < 0 )
+        {
             return -1;
+        }
 
         return 0;
     }
@@ -640,7 +648,9 @@ int trippLitePDU::updateOutletStates()
         m_pduValid = false;
         setAllOutletStates( OUTLET_STATE_UNKNOWN );
         if( recordOutletStates() < 0 )
+        {
             return -1;
+        }
         return recordPDU();
     }
 
@@ -713,7 +723,9 @@ int trippLitePDU::turnOutletOff( int outletNum )
 #endif
 
     if( rv < 0 )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, 0, rv, "telnet error" } );
+    }
 
     return 0;
 }
@@ -826,7 +838,9 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
         size_t eol = strRead.find_first_of( "\r\n", curpos );
 
         if( eol == std::string::npos )
+        {
             eol = strRead.size();
+        }
 
         if( eol == curpos )
         {
@@ -838,12 +852,16 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
         curpos = eol + 1;
 
         if( sstr[0] == '-' || sstr[0] == '0' || sstr[0] == 'L' || sstr[0] == ' ' || sstr[0] == 'D' || sstr[0] == '$' )
+        {
             continue;
+        }
 
         if( sstr[0] == 'I' )
         {
             if( sstr.size() <= 6 )
+            {
                 return -14;
+            }
             if( sstr[6] == 'V' )
             {
                 size_t begin = sstr.find( ' ', 6 );
@@ -867,10 +885,14 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
                 std::istringstream value( sstr.substr( begin, end - begin ) );
                 float              V;
                 if( !( value >> V ) )
+                {
                     return -16;
+                }
                 value >> std::ws;
                 if( !value.eof() )
+                {
                     return -16;
+                }
                 m_voltage   = V;
                 haveVoltage = true;
             }
@@ -898,20 +920,28 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
                 std::istringstream value( sstr.substr( begin, end - begin ) );
                 float              F;
                 if( !( value >> F ) )
+                {
                     return -17;
+                }
                 value >> std::ws;
                 if( !value.eof() )
+                {
                     return -17;
+                }
                 m_frequency   = F;
                 haveFrequency = true;
             }
             else
+            {
                 return -1;
+            }
         }
         else if( sstr[0] == 'O' )
         {
             if( sstr.size() <= 8 )
+            {
                 return -15;
+            }
             if( sstr[7] == 'C' )
             {
                 size_t begin = sstr.find( ' ', 7 );
@@ -935,10 +965,14 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
                 std::istringstream value( sstr.substr( begin, end - begin ) );
                 float              C;
                 if( !( value >> C ) )
+                {
                     return -18;
+                }
                 value >> std::ws;
                 if( !value.eof() )
+                {
                     return -18;
+                }
                 m_current   = C;
                 haveCurrent = true;
             }
@@ -1108,10 +1142,14 @@ inline int trippLitePDU::recordTelem( const telem_pdu * )
 inline int trippLitePDU::recordPDU( bool force )
 {
     if( !force && m_pduTelemRecorded && m_lastPDUValid == m_pduValid && m_lastPDUSample == m_pduSample )
+    {
         return 0;
+    }
     int rv = telem<telem_pdu>( { m_pduSample[0], m_pduSample[1], m_pduSample[2], m_pduValid } );
     if( rv < 0 )
+    {
         return rv;
+    }
     m_lastPDUSample    = m_pduSample;
     m_lastPDUValid     = m_pduValid;
     m_pduTelemRecorded = true;

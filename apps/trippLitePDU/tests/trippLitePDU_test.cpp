@@ -55,7 +55,9 @@ struct Fixture : Controller<trippLitePDU>
 int Fixture::updateOutletStates()
 {
     if( m_failUpdate )
+    {
         return -1;
+    }
     return trippLitePDU::updateOutletStates();
 }
 void Fixture::configure()
@@ -115,7 +117,9 @@ TEST_CASE( "PDU configuration and lifecycle failure contracts", "[trippLitePDU]"
         g_faults.m_telemResults[call] = -1;
         app.configText( "[camera]\noutlet=1\n" );
         if( call == 0 )
+        {
             REQUIRE( app.m_shutdown );
+        }
         else if( call == 1 )
         {
             app.loadConfig();
@@ -125,9 +129,13 @@ TEST_CASE( "PDU configuration and lifecycle failure contracts", "[trippLitePDU]"
         {
             REQUIRE( app.loadConfigImpl( app.config ) == 0 );
             if( call == 2 )
+            {
                 REQUIRE( app.appStartup() < 0 );
+            }
             else
+            {
                 REQUIRE( app.appShutdown() == 0 );
+            }
         }
     }
     g_faults = {};
@@ -185,7 +193,11 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     app.m_failUpdate = true;
     REQUIRE( app.appLogic() < 0 );
     app.m_failUpdate = false;
-    contended( app.m_indiMutex, [&] { REQUIRE( app.appLogic() == 0 ); } );
+    contended( app.m_indiMutex,
+               [&]
+               {
+                   REQUIRE( app.appLogic() == 0 );
+               } );
     app.state( stateCodes::POWERON );
     REQUIRE( app.appLogic() < 0 );
     REQUIRE( app.state() == stateCodes::FAILURE );
@@ -296,7 +308,9 @@ TEST_CASE( "PDU parser rejects malformed samples without valid partial telemetry
     REQUIRE( app.parsePDUStatus( report ) == 0 );
     REQUIRE( app.m_pduValid );
     for( int n = 0; n < 8; ++n )
+    {
         REQUIRE( app.outletState( n ) == OUTLET_STATE_OFF );
+    }
     report = "header\nOutlets On: 0 9 bad 2\n";
     REQUIRE( app.parsePDUStatus( report ) == 0 );
     REQUIRE( !app.m_pduValid );
