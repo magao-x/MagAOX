@@ -412,7 +412,7 @@ TEST_CASE( "PDU electrical alarms require a complete status sample", "[trippLite
     REQUIRE( g_faults.m_logs[0].m_message.starts_with( "Voltage is " ) );
 }
 
-/// Check actual initial/change/forced electrical/outlet payloads and record/schedule failures.
+/// Check electrical and outlet records at startup, on change, and when forced, including recording failures.
 /** \ingroup trippLitePDU_unit_test */
 TEST_CASE( "PDU telemetry distinguishes complete samples and invalidation", "[trippLitePDU]" )
 {

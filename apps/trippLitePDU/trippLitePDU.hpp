@@ -1,7 +1,6 @@
 /** \file trippLitePDU.hpp
  * \brief The MagAO-X Tripp Lite Power Distribution Unit controller.
  *
- *
  * \ingroup trippLitePDU_files
  */
 
@@ -39,12 +38,12 @@ namespace app
 /** The device outlets are organized into channels.  See \ref dev::outletController for details of configuring the
  * channels.
  *
- * The line frequency and voltage, and the total load on the PDU, are monitored.
+ * The app monitors line frequency, input voltage, and output current. It evaluates electrical thresholds
+ * only after parsing a complete sample from the current status reply.
  *
  * \todo need username and secure password handling
  * \todo need to recognize signals in tty polls and not return errors, etc.
  * \todo research load warnings
- * \todo load warnings/crit values can be logged on parse errors -- make this an issue
  * \todo segfaults if device can not be reached on network -- make this an issue
  *
  * \ingroup trippLitePDU
@@ -121,10 +120,10 @@ class trippLitePDU : public MagAOXApp<>,
     typedef dev::telemeter<trippLitePDU> telemeterT;
 
   public:
-    /// Default c'tor.
+    /// Set the outlet numbering, command delay, and polling defaults.
     trippLitePDU();
 
-    /// D'tor, declared and defined for noexcept.
+    /// Destroy the PDU controller.
     ~trippLitePDU() noexcept
     {
     }
@@ -134,10 +133,10 @@ class trippLitePDU : public MagAOXApp<>,
      * @{
      */
 
-    /// Setup the configuration system (called by MagAOXApp::setup())
+    /// Register the device, electrical limits, outlet, and telemetry configuration.
     virtual void setupConfig();
 
-    /// load the configuration system results (called by MagAOXApp::setup())
+    /// Load configuration and request shutdown if it is invalid.
     virtual void loadConfig();
 
     /// Load app and helper configuration, propagating invalid configuration.
@@ -155,13 +154,10 @@ class trippLitePDU : public MagAOXApp<>,
     /// Force an observed outlet-state snapshot for the telemetry scheduler.
     int recordTelem( const telem_outlet *type /**< [in] unused type selector */ );
 
-    /// Startup functions
-    /** Setsup the INDI vars.
-     * Checks if the device was found during loadConfig.
-     */
+    /// Register INDI properties and start telemetry before the first connection attempt.
     virtual int appStartup();
 
-    /// Implementation of the FSM for the tripp lite PDU.
+    /// Connect, log in, and poll the PDU as its state permits.
     virtual int appLogic();
 
     /// Shut down application telemetry.
@@ -182,8 +178,8 @@ class trippLitePDU : public MagAOXApp<>,
      */
     virtual int updateOutletState( int outletNum /**< [in] the outlet number to update */ );
 
-    /// Queries the device to find the state of each outlet, as well as other parameters.
-    /** Sends `devstatus` to the device, and parses the result.
+    /// Poll the outlet states and electrical measurements.
+    /** Sends `devstatus`, parses the result, and sets \ref m_pduValid for a complete electrical sample.
      *
      * \returns 0 on success
      * \returns -1 on error
@@ -225,21 +221,21 @@ class trippLitePDU : public MagAOXApp<>,
     int devStatus( std::string &strRead /**< [out] raw device status response */ );
 
     /// Parse the PDU devstatus response.
-    /**
-     * \returns 0 on success
+    /** A complete electrical sample requires input voltage, input frequency, and output current in the same reply.
+     *
+     * \returns 0 if parsing succeeds, including replies with missing measurements.
      * \returns \<0 on error, with value indicating location of error.
      */
     int parsePDUStatus( std::string &strRead /**< [in] raw response to parse */ );
 
     ///@}
 
-    /// Log configured voltage/frequency/current threshold violations.
+    /// Log electrical threshold violations from the current complete sample.
     void updateAlarmsAndWarnings();
 
   protected:
-    // declare our properties
-    pcf::IndiProperty m_indiP_status; ///< The device's status string
-    pcf::IndiProperty m_indiP_load;   ///< The line and load characteristics
+    pcf::IndiProperty m_indiP_status; ///< Publishes the device's status string.
+    pcf::IndiProperty m_indiP_load;   ///< Publishes the measured frequency, voltage, and current.
 
 #ifdef XWC_SIM_MODE
 
@@ -494,7 +490,7 @@ int trippLitePDU::appStartup()
     log<text_log>( "XWC_SIM_MODE active" );
 #endif
 
-    // set up the  INDI properties
+    // Register device status and electrical measurements.
     REG_INDI_NEWPROP_NOCB( m_indiP_status, "status", pcf::IndiProperty::Text );
     m_indiP_status.add( pcf::IndiElement( "value" ) );
 
