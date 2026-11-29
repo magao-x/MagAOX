@@ -72,6 +72,11 @@ $ less tests/results/latest/run.log
  * \ingroup unit_test
  */
 
+/** \defgroup cursesINDI_unit_test cursesINDI Unit Tests
+ * \brief Offline dot-separated search matching and selection tests.
+ * \ingroup application_unit_test
+ */
+
 /** \defgroup sysMonitor_unit_test sysMonitor Unit Tests
  * \brief Offline system diagnostic collectors, publication, and lifecycle tests.
  * \ingroup application_unit_test
@@ -109,6 +114,11 @@ $ less tests/results/latest/run.log
 
 /** \defgroup logdump_unit_test Logdump Unit Tests
  * \brief Complete-record decoding, live partial appends, filtering, and log rotation tests.
+ * \ingroup application_unit_test
+ */
+
+/** \defgroup dmRecon_unit_test DM Reconstruction Unit Tests
+ * \brief Private reconstruction, publication ownership, validation and loop-trigger diagnostics.
  * \ingroup application_unit_test
  */
 
@@ -234,6 +244,11 @@ report from their counters and then returns nonzero. An HTML report therefore do
  * \ingroup application_unit_test
  */
 
+/** \defgroup ocamFrameDelay_unit_test OCAM Frame Delay Unit Tests
+ * \brief Offline cadence, history, and manual reconfiguration capture tests.
+ * \ingroup application_unit_test
+ */
+
 /** \defgroup stdCamera_unit_test stdCamera Unit Tests
  * \brief Shared camera temperature, ROI geometry, configuration, and callback tests.
  * \ingroup app_unit_test
@@ -244,8 +259,14 @@ report from their counters and then returns nonzero. An HTML report therefore do
  * \ingroup application_unit_test
  */
 
+/** \defgroup psfAcqGUI_unit_test psfAcq Star-Acquisition Panel Unit Tests
+ * \brief Offline star selection, seeing display, and acquire command tests.
+ * \ingroup application_unit_test
+ */
+
 /** \defgroup cameraGUI_unit_test Camera GUI Unit Tests
- * \brief Offline EM-gain-off discovery, command routing, and availability tests.
+ * rief Offline discovery, command routing, and availability tests for camera controls and the star-acquisition
+ * panel.
  * \ingroup application_unit_test
  */
 
@@ -286,6 +307,11 @@ report from their counters and then returns nonzero. An HTML report therefore do
 
 /** \defgroup shmimIntegrator_unit_test ImageStreamIO Integrator Unit Tests
  * \brief Offline numerical, configuration, restart, and publication ownership regressions.
+ * \ingroup application_unit_test
+ */
+
+/** \defgroup t2wOffloader_unit_test Tweeter-to-Woofer Offloader Unit Tests
+ * \brief Offline modal offload, cadence selection, and averaging confirmation tests.
  * \ingroup application_unit_test
  */
 

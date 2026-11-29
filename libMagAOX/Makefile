@@ -81,6 +81,7 @@ INCLUDEDEPS= \
 	logger/types/telem_chrony_status.hpp \
 	logger/types/telem_cooler.hpp \
 	logger/types/telem_coreloads.hpp \
+	logger/types/telem_counteroffload.hpp \
 	logger/types/telem_coretemps.hpp \
 	logger/types/telem_dmmodes.hpp \
 	logger/types/telem_dmspeck.hpp \
@@ -93,6 +94,7 @@ INCLUDEDEPS= \
 	logger/types/telem_po4ao.hpp \
 	logger/types/telem_flowrpm.hpp \
 	logger/types/telem_fxngen.hpp \
+	logger/types/telem_alignloop.hpp \
 	logger/types/telem_loopgain.hpp \
 	logger/types/telem_modalgainopt.hpp \
 	logger/types/telem_observer.hpp \
@@ -200,6 +202,7 @@ logger/logMap.o: logger/logMap.hpp logger/logMap.cpp
 logger/logMeta.o logger/logMap.o: logger/types/telem_dmsynco.hpp common/dmReaderTiming.hpp
 logger/logMeta.o logger/logMap.o: logger/types/telem_dmtimings.hpp common/dmTiming.hpp
 logger/logMeta.o: logger/types/telem_gpu.hpp logger/types/telem_irq.hpp logger/types/telem_raid.hpp
+logger/logMeta.o logger/logMap.o logger/types/telem.o: logger/types/telem_ocamdelay.hpp
 logger/logBinarySchemata.o: logger/generated/logTypes.hpp logger/generated/binarySchemata.inc
 
 clean:

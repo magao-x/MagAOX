@@ -78,11 +78,13 @@ apps_rtc = \
 	t2wOffloader \
 	dmSpeckle \
 	dmSyncopation \
+	counterOffload \
 	loopTimingMonitor \
 	w2tcsOffloader \
 	pwfsSlopeCalc \
     kcubeCtrl \
 	dmPokeXCorr \
+	dmTemporalResponse \
 	psfAcq \
 	strehlEstimator \
 	modalFilter \
@@ -144,6 +146,8 @@ all_buildable_apps = \
 	dmPokeXCorr \
 	dmSpeckle \
 	dmSyncopation \
+	counterOffload \
+	dmTemporalResponse \
 	elliptecCtrl \
 	elliptecLowLevel \
 	loopTimingMonitor \
@@ -328,9 +332,15 @@ scripts_to_install = \
 	list_xfiles_by_semester \
 	loop_instrument_backup_sync \
 	cyverse_replicate \
-	xnormconfig
+	xnormconfig \
+	xnormcalib 
 
-ifeq ($(MAGAOX_ROLE),RTC)
+ifeq ($(MAGAOX_ROLE),AOC)
+  scripts_to_install += xlabmode
+  scripts_to_install += xskymode
+  scripts_to_install += xhomezabers
+  scripts_to_install += xtransportmode
+else ifeq ($(MAGAOX_ROLE),RTC)
   scripts_to_install += cacao/RTC/cacao-startup
   scripts_to_install += cacao/RTC/cacao-shutdown
   scripts_to_install += cacao/RTC/tweeter-vispyr-rootdir-scripts/tweeter-pre-calib-apply

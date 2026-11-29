@@ -12,6 +12,8 @@ namespace MagAOX
 namespace logger
 {
 
+/// Initial last-record times for the telemetry types tracked by the recorder.
+timespec telem_alignloop::lastRecord      = { 0, 0 };
 timespec telem_outlet::lastRecord         = { 0, 0 };
 timespec telem_pdu::lastRecord            = { 0, 0 };
 timespec cred2_temps::lastRecord          = { 0, 0 };
@@ -19,6 +21,7 @@ timespec ocam_temps::lastRecord           = { 0, 0 };
 timespec telem_blockgains::lastRecord     = { 0, 0 };
 timespec telem_chrony_stats::lastRecord   = { 0, 0 };
 timespec telem_chrony_status::lastRecord  = { 0, 0 };
+timespec telem_counteroffload::lastRecord = { 0, 0 };
 timespec telem_cooler::lastRecord         = { 0, 0 };
 timespec telem_coreloads::lastRecord      = { 0, 0 };
 timespec telem_coretemps::lastRecord      = { 0, 0 };
@@ -30,6 +33,7 @@ timespec telem_dmspeck::lastRecord        = { 0, 0 };
 timespec telem_drivetemps::lastRecord     = { 0, 0 };
 timespec telem_po4ao::lastRecord          = { 0, 0 };
 timespec telem_fgtimings::lastRecord      = { 0, 0 };
+timespec telem_ocamdelay::lastRecord      = { 0, 0 };
 timespec telem_flowrpm::lastRecord        = { 0, 0 };
 timespec telem_fxngen::lastRecord         = { 0, 0 };
 timespec telem_loopgain::lastRecord       = { 0, 0 };

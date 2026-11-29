@@ -248,6 +248,9 @@ bool verifyLogEntry( flatlogs::eventCodeT ev, char *log )
     case eventCodes::TELEM_DMSYNCO:
         verified = telem_dmsynco::verify( logBuff, len );
         break;
+    case eventCodes::TELEM_COUNTEROFFLOAD:
+        verified = telem_counteroffload::verify( logBuff, len );
+        break;
     case eventCodes::TELEM_DMTIMINGS:
         verified = telem_dmtimings::verify( logBuff, len );
         break;
@@ -259,6 +262,9 @@ bool verifyLogEntry( flatlogs::eventCodeT ev, char *log )
         break;
     case eventCodes::TELEM_FGTRACE:
         verified = telem_fgtrace::verify( logBuff, len );
+        break;
+    case eventCodes::TELEM_OCAMDELAY:
+        verified = telem_ocamdelay::verify( logBuff, len );
         break;
     case eventCodes::TELEM_DMMODES:
         verified = telem_dmmodes::verify( logBuff, len );

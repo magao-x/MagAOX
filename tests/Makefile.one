@@ -59,12 +59,14 @@ else ifeq ($(notdir $(TESTNAME)),logstream_test)
 	LDLIBS = -lmxlib -lflatbuffers
 else ifeq ($(notdir $(TESTNAME)),logsurgeon_test)
 	LDLIBS = -lmxlib -lflatbuffers
-else ifneq ($(filter $(notdir $(TESTNAME)),pupilFit_test frameGrabberTelemetry_test frameGrabberTraceTelemetry_test dmTimingTelemetry_test dmSyncoTelemetry_test dmPipelineTelemetry_test gpuTelemetry_test irqTelemetry_test raidTelemetry_test sysMonitorDiagnostics_test),)
+else ifneq ($(filter $(notdir $(TESTNAME)),alignLoop_test pupilFit_test frameGrabberTelemetry_test frameGrabberTraceTelemetry_test dmTimingTelemetry_test dmSyncoTelemetry_test dmPipelineTelemetry_test gpuTelemetry_test irqTelemetry_test raidTelemetry_test sysMonitorDiagnostics_test),)
 	LDLIBS += -lflatbuffers
 else ifneq ($(filter $(notdir $(TESTNAME)),bmcCtrl_test alpaoCtrl_test irisaoCtrl_test),)
 	# Offline DM tests use their local SDK declarations and software function stubs.
 	CPPFLAGS += -I$(abspath $(PATHNAME)/sdk)
 else ifeq ($(notdir $(TESTNAME)),xrif2fits_test)
+	LDLIBS += -lcfitsio
+else ifeq ($(notdir $(TESTNAME)),dmTemporalResponse_test)
 	LDLIBS += -lcfitsio
 else ifeq ($(notdir $(TESTNAME)),xrif2shmim_test)
 	LDLIBS += -lcfitsio
@@ -95,6 +97,9 @@ else ifeq ($(notdir $(TESTNAME)),orcaCtrl_test)
 else ifeq ($(notdir $(TESTNAME)),picamCtrl_test)
 	# PICam SDK stubs; the tests define the library functions.
 	CPPFLAGS += -I$(TESTS_DIR)/picam
+else ifeq ($(notdir $(TESTNAME)),ocamFrameDelay_test)
+    LDLIBS += -lflatbuffers
+    $(OBJNAME): $(PATHNAME)../ocamFrameDelay.hpp $(PATHNAME)../../../libMagAOX/app/dev/frameGrabberTiming.hpp $(PATHNAME)../../../libMagAOX/logger/types/telem_ocamdelay.hpp
 else ifeq ($(notdir $(TESTNAME)),ocamDescrambler_test)
     # Pixel equivalence needs the real SDK, isolated from app-test function stubs.
     OCAM_DESCRAMBLE_SDK = $(PATHNAME)ocamDescrambler_sdk.o

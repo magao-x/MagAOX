@@ -45,6 +45,8 @@ protected:
 
   int m_type{ FLOAT }; ///< Display type used to interpret the current value.
 
+  pcf::IndiProperty::Type m_propertyType{ pcf::IndiProperty::Unknown }; ///< Last reported INDI property type.
+
   bool m_valChanged{ false }; ///< Whether a new current value awaits a display refresh.
 
   std::string m_current; ///< Last received value of the current element.
@@ -103,12 +105,7 @@ public:
    /// Return the text shown by the editor, including an active edit.
    QString inputText() const;
 
-   /// Set the read only flag
-   /** If set to true, the widget will not accept focus and will not enter edit mode.
-     * The default is false.
-     *
-     * This sets m_readOnly
-     */
+   /// Disable input and discard staged text while keeping the live readout visible.
    void readOnly( bool ro /**< [in] Whether to disable editing. */ );
 
    /// Get the value of the read only flag
@@ -129,7 +126,7 @@ public:
    /// Request a display refresh after connecting.
    virtual void onConnect();
 
-   /// Clear the cached values and reset the display on disconnect.
+   /// Clear the cached type and values and reset the display on disconnect.
    virtual void onDisconnect();
 
    /// Initialize the entry from an INDI property definition.
@@ -138,7 +135,7 @@ public:
    /// Clear the display if the configured property is deleted.
    void handleDelProperty( const pcf::IndiProperty &ipRecv /**< [in] Deleted property. */ );
 
-   /// Cache the current and target elements from an INDI update.
+   /// Cache the reported property type and its current and target elements.
    void handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] Updated property. */ );
 
    /// Set the stretch of the horizontal layout
@@ -158,7 +155,7 @@ public slots:
   /// Display the current value if it has changed.
   void updateGUI();
 
-  /// Send the editor contents as a target value.
+  /// Send the edited target as a number for numeric properties or as text otherwise.
   void on_value_returnPressed();
 
   /// Set the value editor text and start editing.
@@ -350,10 +347,10 @@ QString statusEntry::inputText() const
     return ui.value->text();
 }
 
-void statusEntry::readOnly(bool ro)
+void statusEntry::readOnly( bool ro )
 {
-   m_readOnly = ro;
-   ui.value->readOnly(ro);
+    m_readOnly = ro;
+    ui.value->readOnly( ro );
 }
 
 bool statusEntry::readOnly()
@@ -388,10 +385,12 @@ void statusEntry::onConnect()
 
 void statusEntry::onDisconnect()
 {
+    m_propertyType = pcf::IndiProperty::Unknown;
     m_current.clear();
     m_target.clear();
     m_valChanged = false;
-    ui.value->setText("---");
+
+    ui.value->setText( "---" );
 }
 
 void statusEntry::handleDefProperty( const pcf::IndiProperty & ipRecv)
@@ -409,29 +408,36 @@ void statusEntry::handleDelProperty( const pcf::IndiProperty & ipRecv)
    }
 }
 
-void statusEntry::handleSetProperty( const pcf::IndiProperty & ipRecv)
+void statusEntry::handleSetProperty( const pcf::IndiProperty &ipRecv )
 {
-   if(ipRecv.getDevice() != m_device) return;
+    if( ipRecv.getDevice() != m_device )
+    {
+        return;
+    }
 
-   if(ipRecv.getName() == m_property)
-   {
-      if(ipRecv.find(m_currEl))
-      {
-         std::string current = ipRecv[m_currEl].get();
-         if(current != m_current)
-         {
-            m_valChanged = true;
-         }
-         m_current = current;
-      }
+    if( ipRecv.getName() == m_property )
+    {
+        m_propertyType = ipRecv.getType();
 
-      if(ipRecv.find(m_targEl))
-      {
-         m_target = ipRecv[m_targEl].get();
-      }
-   }
+        if( ipRecv.find( m_currEl ) )
+        {
+            const std::string current = ipRecv[m_currEl].get();
 
-   emit doUpdateGUI();
+            if( current != m_current )
+            {
+                m_valChanged = true;
+            }
+
+            m_current = current;
+        }
+
+        if( ipRecv.find( m_targEl ) )
+        {
+            m_target = ipRecv[m_targEl].get();
+        }
+    }
+
+    emit doUpdateGUI();
 }
 
 void statusEntry::setStretch( int s0,
@@ -466,18 +472,19 @@ void statusEntry::clearFocus()
 
 void statusEntry::on_value_returnPressed()
 {
-   std::string str = ui.value->text().toStdString();
-   ui.value->clearFocus();
+    if( !isEnabled() || m_readOnly )
+    {
+        return;
+    }
 
-   pcf::IndiProperty ip(pcf::IndiProperty::Text);
+    const std::string value = ui.value->text().toStdString();
+    ui.value->clearFocus();
 
-   ip.setDevice(m_device);
-   ip.setName(m_property);
-   ip.add(pcf::IndiElement(m_targEl));
-   ip[m_targEl] = str;
+    const auto type = m_propertyType == pcf::IndiProperty::Number ? pcf::IndiProperty::Number : pcf::IndiProperty::Text;
+    pcf::IndiProperty ip( type, m_device, m_property );
+    ip.add( pcf::IndiElement( m_targEl, value ) );
 
-   sendNewProperty(ip);
-
+    sendNewProperty( ip );
 }
 
 void statusEntry::updateGUI()
