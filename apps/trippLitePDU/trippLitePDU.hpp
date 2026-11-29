@@ -7,6 +7,9 @@
 #ifndef trippLitePDU_hpp
 #define trippLitePDU_hpp
 
+#include <format>
+#include <string_view>
+
 #include "../../libMagAOX/libMagAOX.hpp" //Note this is included on command line to trigger pch
 #include "../../magaox_git_version.h"
 
@@ -104,6 +107,15 @@ class trippLitePDU : public MagAOXApp<>,
     /// Whether the most recent status acquisition supplied a complete electrical sample.
     bool m_pduValid{ false };
 
+    /// Last failed connection result, cleared by a successful connection.
+    int m_lastConnectError{ 0 };
+
+    /// System error associated with the last failed connection.
+    int m_lastConnectErrno{ 0 };
+
+    /// Last parser result, cleared on disconnect or successful parsing.
+    int m_lastParseError{ 0 };
+
     /// Last recorded electrical sample for per-instance change suppression.
     std::vector<float> m_lastPDUSample;
 
@@ -181,8 +193,8 @@ class trippLitePDU : public MagAOXApp<>,
     /// Poll the outlet states and electrical measurements.
     /** Sends `devstatus`, parses the result, and sets \ref m_pduValid for a complete electrical sample.
      *
-     * \returns 0 on success
-     * \returns -1 on error
+     * \returns 0 if polling can continue, including after a recoverable status failure.
+     * \returns -1 if recording the failure to telemetry fails.
      */
     virtual int updateOutletStates();
 
@@ -214,8 +226,9 @@ class trippLitePDU : public MagAOXApp<>,
     /// Log in using the selected PowerAlert prompt protocol.
     int devLogin();
 
-    /// Enter the CLI when the selected PowerAlert version requires it.
-    void devPostLogin();
+    /// Enter the CLI and wait for its prompt when the selected PowerAlert version requires it.
+    /** \returns 0 on success or the transport error code on failure. */
+    int devPostLogin();
 
     /// Get a status response, returning one for a deferred successful re-read.
     int devStatus( std::string &strRead /**< [out] raw device status response */ );
@@ -226,7 +239,9 @@ class trippLitePDU : public MagAOXApp<>,
      * \returns 0 if parsing succeeds, including replies with missing measurements.
      * \returns \<0 on error, with value indicating location of error.
      */
-    int parsePDUStatus( std::string &strRead /**< [in] raw response to parse */ );
+    int parsePDUStatus( std::string      &strRead /**< [in] raw response to parse */,
+                        std::string_view *line /**< [out] optional view of the last line examined in strRead */
+                        = nullptr );
 
     ///@}
 
@@ -517,42 +532,34 @@ int trippLitePDU::appStartup()
 int trippLitePDU::appLogic()
 {
     TELEMETER_APP_LOGIC;
+
     if( state() == stateCodes::NOTCONNECTED )
     {
-        static int lastrv    = 0; // Used to handle a change in error within the same state.  Make general?
-        static int lasterrno = 0;
-
         int rv = devConnect();
 
-        if( rv == 0 )
+        if( rv < 0 )
         {
-            state( stateCodes::CONNECTED );
+            int connectErrno = ( rv == TELNET_E_SOCKET || rv == TELNET_E_BIND || rv == TELNET_E_CONNECT ) ? errno : 0;
 
-            if( !stateLogged() )
+            if( rv != m_lastConnectError || connectErrno != m_lastConnectErrno )
             {
-                std::string logs = "Connected to " + m_deviceAddr + ":" + m_devicePort;
-                log<text_log>( logs );
+                log<software_error>( { connectErrno,
+                                       rv,
+                                       "Failed to connect to " + m_deviceAddr + ":" + m_devicePort + ": " +
+                                           tty::ttyErrorString( rv ) } );
+                m_lastConnectError = rv;
+                m_lastConnectErrno = connectErrno;
             }
-            lastrv    = rv;
-            lasterrno = errno;
-        }
-        else
-        {
-            if( !stateLogged() )
-            {
-                log<text_log>( { "Failed to connect to " + m_deviceAddr + ":" + m_devicePort }, logPrio::LOG_ERROR );
-            }
-            if( rv != lastrv )
-            {
-                log<software_error>( { __FILE__, __LINE__, 0, rv, tty::ttyErrorString( rv ) } );
-                lastrv = rv;
-            }
-            if( errno != lasterrno )
-            {
-                log<software_error>( { __FILE__, __LINE__, errno } );
-                lasterrno = errno;
-            }
+
             return 0;
+        }
+
+        m_lastConnectError = 0;
+        state( stateCodes::CONNECTED );
+
+        if( !stateLogged() )
+        {
+            log<text_log>( "Connected to " + m_deviceAddr + ":" + m_devicePort );
         }
     }
 
@@ -581,7 +588,14 @@ int trippLitePDU::appLogic()
 
     if( state() == stateCodes::LOGGEDIN )
     {
-        devPostLogin();
+        int rv = devPostLogin();
+
+        if( rv < 0 )
+        {
+            log<software_error>( { 0, rv, "Could not enter the PowerAlert CLI: " + tty::ttyErrorString( rv ) } );
+            state( stateCodes::NOTCONNECTED );
+            return 0;
+        }
 
         state( stateCodes::READY );
     }
@@ -622,7 +636,6 @@ int trippLitePDU::appLogic()
 
 int trippLitePDU::appShutdown()
 {
-    // don't bother
     TELEMETER_APP_SHUTDOWN;
     return 0;
 }
@@ -636,21 +649,21 @@ int trippLitePDU::updateOutletState( int outletNum )
 
 int trippLitePDU::updateOutletStates()
 {
-    int         rv;
     std::string strRead;
-
-    rv = devStatus( strRead );
+    int         rv = devStatus( strRead );
 
     if( rv < 0 )
     {
-        log<software_error>( "error getting device status" );
         state( stateCodes::NOTCONNECTED );
-        m_pduValid = false;
+        m_pduValid       = false;
+        m_lastParseError = 0;
         setAllOutletStates( OUTLET_STATE_UNKNOWN );
+
         if( recordOutletStates() < 0 )
         {
             return -1;
         }
+
         return recordPDU();
     }
 
@@ -660,7 +673,8 @@ int trippLitePDU::updateOutletStates()
         return recordPDU(); // The deferred response is not a new parsed measurement.
     }
 
-    rv = parsePDUStatus( strRead );
+    std::string_view lastLine;
+    rv = parsePDUStatus( strRead, &lastLine );
 
     if( rv == 0 )
     {
@@ -674,11 +688,32 @@ int trippLitePDU::updateOutletStates()
 
         dev::outletController<trippLitePDU>::updateINDI();
     }
-    else
+    else if( rv != m_lastParseError )
     {
-        log<software_error>( { 0, rv, "parse error" } );
+        constexpr size_t maxLoggedLine = 120;
+        std::string      message       = "devstatus parse error, rejected line: ";
+
+        for( unsigned char byte : lastLine.substr( 0, maxLoggedLine ) )
+        {
+            if( byte >= ' ' && byte <= '~' )
+            {
+                message += static_cast<char>( byte );
+            }
+            else
+            {
+                message += std::format( "\\x{:02x}", byte );
+            }
+        }
+
+        if( lastLine.size() > maxLoggedLine )
+        {
+            message += "...";
+        }
+
+        log<software_error>( { 0, rv, message } );
     }
 
+    m_lastParseError = rv;
     return 0;
 }
 
@@ -763,7 +798,7 @@ int trippLitePDU::devLogin()
 #endif
 }
 
-void trippLitePDU::devPostLogin()
+int trippLitePDU::devPostLogin()
 {
 
 #ifndef XWC_SIM_MODE
@@ -771,8 +806,8 @@ void trippLitePDU::devPostLogin()
     // For newer version of power alert we need to select C.L.I.
     if( m_deviceVersion > 0 )
     {
-        m_telnetConn.writeRead( "E\n", false, m_writeTimeout, m_readTimeout );
         m_telnetConn.m_prompt = "$> ";
+        return m_telnetConn.writeRead( "E\n", false, m_writeTimeout, m_readTimeout );
     }
 
 #else
@@ -780,6 +815,8 @@ void trippLitePDU::devPostLogin()
     m_simulator.postLogin();
 
 #endif
+
+    return 0;
 }
 
 int trippLitePDU::devStatus( std::string &strRead )
@@ -823,11 +860,16 @@ int trippLitePDU::devStatus( std::string &strRead )
 #endif
 }
 
-int trippLitePDU::parsePDUStatus( std::string &strRead )
+int trippLitePDU::parsePDUStatus( std::string &strRead, std::string_view *line )
 {
     m_pduValid         = false;
     bool   haveVoltage = false, haveFrequency = false, haveCurrent = false;
     size_t curpos = 0;
+
+    if( line )
+    {
+        *line = {};
+    }
 
     curpos = strRead.find_first_of( "\r\n", curpos );
 
@@ -846,6 +888,11 @@ int trippLitePDU::parsePDUStatus( std::string &strRead )
         {
             curpos = eol + 1;
             continue;
+        }
+
+        if( line )
+        {
+            *line = std::string_view( strRead ).substr( curpos, eol - curpos );
         }
 
         sstr   = strRead.substr( curpos, eol - curpos );

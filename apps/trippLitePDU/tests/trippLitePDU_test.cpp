@@ -158,16 +158,26 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     Fixture app;
     app.configure();
     REQUIRE( app.appStartup() == 0 );
+
     g_faults.m_status           = status();
-    g_faults.m_transportResults = { -1 };
-    errno                       = EIO;
+    g_faults.m_transportResults = { TELNET_E_CONNECT };
+    errno                       = EHOSTUNREACH;
     REQUIRE( app.appLogic() == 0 );
     REQUIRE( app.state() == stateCodes::NOTCONNECTED );
-    g_faults.m_transportResults = { -1 };
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "Failed to connect to test-address:23" ) != std::string::npos );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "ERRNO: " + std::to_string( EHOSTUNREACH ) ) != std::string::npos );
+
+    g_faults.m_transportResults = { TELNET_E_CONNECT };
+    errno                       = EHOSTUNREACH;
     REQUIRE( app.appLogic() == 0 );
-    g_faults.m_transportResults = { -2 };
-    errno                       = ENOSPC;
+    REQUIRE( g_faults.m_logs.size() == 1 );
+
+    g_faults.m_transportResults = { TELNET_E_CONNECT };
+    errno                       = ECONNREFUSED;
     REQUIRE( app.appLogic() == 0 );
+    REQUIRE( g_faults.m_logs.size() == 2 );
+
     g_faults.m_transportResults = { 0, TELNET_E_LOGINTIMEOUT };
     REQUIRE( app.appLogic() == 0 );
     REQUIRE( app.state() == stateCodes::NOTCONNECTED );
@@ -180,8 +190,17 @@ TEST_CASE( "PDU production transport FSM", "[trippLitePDU]" )
     REQUIRE( app.m_pduValid );
     REQUIRE( app.outletState( 0 ) == OUTLET_STATE_ON );
     REQUIRE( g_faults.m_loginPrompt.empty() );
+
     app.m_deviceVersion = 1;
     app.state( stateCodes::NOTCONNECTED );
+    g_faults.m_commands.clear();
+    g_faults.m_transportResults = { 0, 0, TTY_E_TIMEOUTONREADPOLL };
+    REQUIRE( app.appLogic() == 0 );
+    REQUIRE( app.state() == stateCodes::NOTCONNECTED );
+    REQUIRE( g_faults.m_commands == std::vector<std::string>{ "E\n" } );
+    REQUIRE( g_faults.m_prompt == "$> " );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "Could not enter the PowerAlert CLI" ) != std::string::npos );
+
     REQUIRE( app.appLogic() == 0 );
     REQUIRE( app.state() == stateCodes::READY );
     REQUIRE( g_faults.m_loginPrompt == "login:" );
@@ -237,11 +256,15 @@ TEST_CASE( "PDU production control traffic and status retries", "[trippLitePDU]"
         g_faults.m_transportResults = { timeout, -1 };
         REQUIRE( app.devStatus( text ) < 0 );
     }
-    g_faults.m_transportResults = { -1 };
+    g_faults.m_logs.clear();
+    g_faults.m_transportResults = { TTY_E_TIMEOUTONREADPOLL, TTY_E_TIMEOUTONREADPOLL };
     REQUIRE( app.updateOutletStates() == 0 );
     REQUIRE( !app.m_pduValid );
     REQUIRE( app.state() == stateCodes::NOTCONNECTED );
     REQUIRE( app.outletState( 0 ) == OUTLET_STATE_UNKNOWN );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "timed out on re-read" ) != std::string::npos );
+
     g_faults.m_transportResults = { TTY_E_TIMEOUTONREAD, 0 };
     REQUIRE( app.updateOutletStates() == 0 );
     REQUIRE( !app.m_pduValid );
@@ -321,6 +344,41 @@ TEST_CASE( "PDU parser rejects malformed samples without valid partial telemetry
     report = "header\nInput Voltage: 120 V\n";
     REQUIRE( app.parsePDUStatus( report ) == 0 );
     REQUIRE( !app.m_pduValid );
+}
+
+/// Verify a repeated parser failure reports its rejected line once and is logged again after recovery.
+/** \ingroup trippLitePDU_unit_test */
+TEST_CASE( "PDU reports repeated status parse failures once", "[trippLitePDU]" )
+{
+    // clang-format off
+    #ifdef TRIPPLITEPDU_TEST_DOXYGEN_REF
+    trippLitePDU::updateOutletStates(); trippLitePDU::parsePDUStatus();
+    #endif
+    // clang-format on
+    g_faults = {};
+    Fixture app;
+    app.configure();
+    REQUIRE( app.appStartup() == 0 );
+
+    const std::string rejected = "header\n\x1bUnexpected reply\n";
+    g_faults.m_status          = rejected;
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( !app.m_pduValid );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "CODE: -13" ) != std::string::npos );
+    REQUIRE( g_faults.m_logs.back().m_message.find( "rejected line: \\x1bUnexpected reply" ) != std::string::npos );
+
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+
+    g_faults.m_status = status();
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( app.m_pduValid );
+
+    g_faults.m_status = rejected;
+    REQUIRE( app.updateOutletStates() == 0 );
+    REQUIRE( !app.m_pduValid );
+    REQUIRE( g_faults.m_logs.size() == 2 );
 }
 
 /// Verify every warning/alert/emergency threshold and exact boundary priorities.
