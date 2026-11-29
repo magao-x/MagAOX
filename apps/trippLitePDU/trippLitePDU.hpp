@@ -600,7 +600,11 @@ int trippLitePDU::appLogic()
         if( rv < 0 )
             return log<software_error, -1>();
 
-        updateAlarmsAndWarnings();
+        if( m_pduValid )
+        {
+            updateAlarmsAndWarnings();
+        }
+
         if( recordOutletStates() < 0 || recordPDU() < 0 )
             return -1;
 

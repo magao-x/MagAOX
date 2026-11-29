@@ -377,6 +377,41 @@ TEST_CASE( "PDU alarms use measured values and configured thresholds", "[trippLi
     REQUIRE( g_faults.m_logs.empty() );
 }
 
+/// Verify the first complete status reply enables electrical alarms after a partial startup reply.
+/** \ingroup trippLitePDU_unit_test */
+TEST_CASE( "PDU electrical alarms require a complete status sample", "[trippLitePDU]" )
+{
+    // clang-format off
+    #ifdef TRIPPLITEPDU_TEST_DOXYGEN_REF
+    trippLitePDU::appLogic(); trippLitePDU::updateAlarmsAndWarnings();
+    #endif
+    // clang-format on
+    g_faults = {};
+    Fixture app;
+    app.configure();
+    REQUIRE( app.appStartup() == 0 );
+
+    g_faults.m_status = "header\nInput Frequency: 60 Hz\nOutlets On: 1 8\n";
+    REQUIRE( app.appLogic() == 0 );
+    REQUIRE( app.state() == stateCodes::READY );
+    REQUIRE( !app.m_pduValid );
+    REQUIRE( app.outletState( 0 ) == OUTLET_STATE_ON );
+    REQUIRE( std::none_of( g_faults.m_logs.begin(),
+                           g_faults.m_logs.end(),
+                           []( const Log &entry )
+                           {
+                               return entry.m_priority <= flatlogs::logPrio::LOG_WARNING;
+                           } ) );
+
+    g_faults.m_logs.clear();
+    g_faults.m_status = status( 60, 101 );
+    REQUIRE( app.appLogic() == 0 );
+    REQUIRE( app.m_pduValid );
+    REQUIRE( g_faults.m_logs.size() == 1 );
+    REQUIRE( g_faults.m_logs[0].m_priority == flatlogs::logPrio::LOG_ALERT );
+    REQUIRE( g_faults.m_logs[0].m_message.starts_with( "Voltage is " ) );
+}
+
 /// Check actual initial/change/forced electrical/outlet payloads and record/schedule failures.
 /** \ingroup trippLitePDU_unit_test */
 TEST_CASE( "PDU telemetry distinguishes complete samples and invalidation", "[trippLitePDU]" )
