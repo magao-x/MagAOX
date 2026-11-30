@@ -27,6 +27,7 @@ RestartSteps
 RestartMaxDelaySec
 StartLimitIntervalSec
 StartLimitBurst
+KillSignal
 
 # CPU: priority and real-time scheduling of the whole app, and which cores it starts on
 Nice

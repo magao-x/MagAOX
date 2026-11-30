@@ -230,18 +230,38 @@ change. Python apps do not set these, and need `LimitRTPRIO` to make a thread re
 | `RestartMaxDelaySec` | yes | time, `infinity` (`infinity`) | The longest wait reached by `RestartSteps`. |
 | `StartLimitIntervalSec` | yes | time (10s) | With `StartLimitBurst`: more than `StartLimitBurst` starts within this interval leave the app failed, not restarted, until `xctrl start` clears it. `0` disables the limit: the app restarts forever. |
 | `StartLimitBurst` | yes | number (5) | Starts allowed within `StartLimitIntervalSec`. `0` also disables the limit, so `StartLimitBurst=0` or `StartLimitIntervalSec=0` restarts forever. |
+| `KillSignal` | yes | signal name or number (SIGTERM) | First signal systemd sends on stop (`xctrl stop`, `shutdown`, `restart`); after `TimeoutStopSec`, SIGKILL. See SIGTERM and SIGINT below. |
 | `WatchdogSignal` | no | signal (SIGABRT) | Signal sent when the watchdog expires; SIGABRT already gives a core dump. |
 | `TimeoutStartFailureMode`, `TimeoutStopFailureMode` | no | `terminate`, `abort`, `kill` (`terminate`) | Signal sent when a start or stop times out; `abort` dumps core of a hung app. |
 | `RuntimeRandomizedExtraSec` | no | time (0) | Random extra time added to `RuntimeMaxSec`. |
 | `RestartPreventExitStatus` | no | exit codes, signals | Exits that are never restarted, e.g. an app's configuration-error code. |
 | `RestartForceExitStatus` | no | exit codes, signals | Exits that are always restarted. |
 | `SuccessExitStatus` | no | exit codes, signals | Extra exits that count as clean. |
-| `KillSignal` | no | signal (SIGTERM) | First signal on stop; MagAOXApp shuts down cleanly on SIGTERM. |
 | `RestartKillSignal` | no | signal (`KillSignal`) | Stop signal for restarts only. |
 | `FinalKillSignal` | no | signal (SIGKILL) | Signal sent after `TimeoutStopSec`. |
 | `SendSIGKILL` | no | `yes`, `no` (`yes`) | `no` leaves an app that will not stop running forever. |
 | `SendSIGHUP` | no | `yes`, `no` (`no`) | Also send SIGHUP on stop, for shell-like programs. |
 | `OOMPolicy` | no | `continue`, `stop`, `kill` (`stop`) | What happens to the app when the kernel kills one of its processes for lack of memory; `stop` then restarts it per `Restart`. |
+
+**SIGTERM and SIGINT.** SIGTERM is the standard "please terminate" signal, the one systemd sends by default; SIGINT
+is the signal Ctrl-C sends in a terminal. A program may treat them alike or differently:
+
+- C++ apps (MagAOXApp) treat SIGTERM, SIGINT and SIGQUIT alike: each starts the same clean shutdown, so `KillSignal`
+  makes no difference to them.
+- Python apps (`magaox.indi.device`) catch SIGTERM for a clean shutdown. SIGINT instead raises Python's
+  `KeyboardInterrupt` wherever the app happens to be, which may skip its clean shutdown, so leave them on SIGTERM.
+- Programs that only stop cleanly on Ctrl-C, e.g. some vendor tools or scripts written to be run by hand, want
+  SIGINT.
+
+So keep the default, SIGTERM, unless an app shuts down cleanly only on SIGINT. Example, in that app's `.conf`:
+
+```
+[systemd]
+killSignal = SIGINT
+timeoutStopSec = 60
+```
+
+`xctrl stop` then sends SIGINT, as Ctrl-C would, and SIGKILL if the app has not exited after 60 s.
 
 ### CPU
 
@@ -334,6 +354,7 @@ Example, in `camsci1.conf`:
 timeoutStartSec = 180
 watchdogSec = 20
 restart = on-failure
+killSignal = SIGINT
 memoryMax = 4G
 limitMEMLOCK = infinity
 ```
