@@ -462,6 +462,9 @@ class xCtrl
     /// The proclist of the role
     std::string proclistPath() const;
 
+    /// The error for an app without a .conf, which is not registered
+    std::string noConf( const std::string &name /**< [in] the app name */ ) const;
+
     /// The root-owned default allow list of the systemd directives `[systemd]` sections may set,
     /// systemd-directives.txt, or with local true the site's override of it, systemd-directives.local.txt
     std::string allowListPath( bool local = false /**< [in] [optional] the override instead */ ) const;
@@ -611,7 +614,8 @@ class xCtrl
     directiveMap roleDirectives( std::vector<std::string> &warnings, /**< [in.out] directives ignored, appended to */
                                  const allowList          &allow /**< [in] the directives that may be set */ );
 
-    /// Check that an app can be registered, and work out its systemd directives from magaox.conf and its .conf
+    /// Check that an app can be registered, which needs its executable and a .conf, even an empty one, and work out
+    /// its systemd directives from magaox.conf and its .conf
     /**
      * \returns true if it can, false with the reasons appended to errors
      */
@@ -620,8 +624,7 @@ class xCtrl
                      std::vector<std::string> &errors,   /**< [in.out] why it can not be registered, appended to */
                      std::vector<std::string> &warnings, /**< [in.out] directives ignored, appended to */
                      const allowList          &allow,    /**< [in] the directives that may be set */
-                     const directiveMap       &role,     /**< [in] the role's directives, roleDirectives() */
-                     bool                     *hasConf = nullptr /**< [out] [optional] whether it has a .conf */ );
+                     const directiveMap       &role /**< [in] the role's directives, roleDirectives() */ );
 
     /// Find the role's INDI server and ssh tunnels among apps, for the drop-ins' ordering
     void serverAndTunnels( const std::vector<appEntry> &apps,   /**< [in] the apps */
@@ -1642,6 +1645,11 @@ inline std::string xCtrl::proclistPath() const
     return m_top + "/" + MAGAOX_configRelPath + "/proclist_" + m_role + ".txt";
 }
 
+inline std::string xCtrl::noConf( const std::string &name ) const
+{
+    return name + " has no " + name + ".conf - not registering to systemd";
+}
+
 inline std::string xCtrl::allowListPath( bool local ) const
 {
     return m_sysroot + "/etc/magaox/systemd-directives" + ( local ? ".local" : "" ) + ".txt";
@@ -2153,6 +2161,12 @@ inline std::vector<appEntry> xCtrl::namedApps()
         {
             apps.push_back( app );
         }
+        else if( access( ( m_top + "/" + MAGAOX_configRelPath + "/" + n + ".conf" ).c_str(), F_OK ) != 0 )
+        {
+            say( msgLevel::error ) << n << " is not registered: it has no " << n << ".conf; create one, even empty, "
+                                   << "then " << m_prog << " sync, by a user who can edit the proclist, registers it";
+            ok = false;
+        }
         else
         {
             say( msgLevel::error ) << n << " is not registered: add it to " << proclistPath() << ", then " << m_prog
@@ -2441,8 +2455,7 @@ inline bool xCtrl::prepareApp( const appEntry           &app,
                                std::vector<std::string> &errors,
                                std::vector<std::string> &warnings,
                                const allowList          &allow,
-                               const directiveMap       &role,
-                               bool                     *hasConf )
+                               const directiveMap       &role )
 {
     std::string exe = m_top + "/bin/" + app.exec;
     struct stat st;
@@ -2452,11 +2465,14 @@ inline bool xCtrl::prepareApp( const appEntry           &app,
         return false;
     }
 
-    confMap c;
-    bool    found = readConf( c, m_top + "/" + MAGAOX_configRelPath + "/" + app.name + ".conf" );
-    if( hasConf )
+    confMap     c;
+    std::string conf = m_top + "/" + MAGAOX_configRelPath + "/" + app.name + ".conf";
+    if( !readConf( c, conf ) )
     {
-        *hasConf = found;
+        errors.push_back( access( conf.c_str(), F_OK ) == 0
+                              ? app.name + ".conf can not be read - not registering " + app.name + " to systemd"
+                              : noConf( app.name ) );
+        return false;
     }
     directiveMap own;
     systemdSettings( own, warnings, c, app.name, allow );
@@ -2946,6 +2962,7 @@ inline settingsState xCtrl::checkSettings( const appEntry                     &a
         st.errors.push_back( m_allowError );
         return st;
     }
+    st.running = p["ActiveState"] == "active" || p["ActiveState"] == "activating" || p["ActiveState"] == "reloading";
     if( !prepareApp( app, dirs, st.errors, st.ignored, *allow, role ) )
     {
         return st;
@@ -2963,7 +2980,6 @@ inline settingsState xCtrl::checkSettings( const appEntry                     &a
         st.changes = settingsChanges( app, synced.str(), st.content, *allow );
     }
     st.loadStale = p["NeedDaemonReload"] == "yes";
-    st.running   = p["ActiveState"] == "active" || p["ActiveState"] == "activating" || p["ActiveState"] == "reloading";
     st.wdWant    = dirs.count( "WatchdogSec" ) ? timespanSeconds( dirs["WatchdogSec"] ) : 0; // systemd's default
     if( !st.running )
     {
@@ -3341,33 +3357,44 @@ inline int xCtrl::doSync( bool summary )
     std::set<std::string>    keep;
     std::vector<std::string> keepOff;
 
+    // every app needs a .conf, even an empty one: one without is not registered, and loses any registration it had,
+    // like an app removed from the proclist
+    std::set<std::string> noConfs;
+    auto                  confMissing = [&]( const appEntry &app )
+    {
+        if( access( ( cfgDir + "/" + app.name + ".conf" ).c_str(), F_OK ) == 0 )
+        {
+            return false;
+        }
+        errors.push_back( noConf( app.name ) );
+        noConfs.insert( app.name );
+        return true;
+    };
+
     // active lines: registered and started automatically; invalid ones keep their earlier registration
     for( const auto &app : pl.apps )
     {
         directiveMap d;
-        bool         hasConf = false;
-        size_t       n       = errors.size();
-        if( !prepareApp( app, d, errors, warnings, *allow, gdirs, &hasConf ) )
+        size_t       n = errors.size();
+        if( confMissing( app ) )
+        {
+            continue;
+        }
+        if( !prepareApp( app, d, errors, warnings, *allow, gdirs ) )
         {
             errors.insert( errors.begin() + n,
                            "proclist line " + std::to_string( app.line ) + ": " + app.name + " not (re)registered:" );
             keep.insert( app.name );
             continue;
         }
-        if( !hasConf )
-        {
-            say( msgLevel::note ) << app.name << " has no " << app.name << ".conf, using defaults";
-        }
         apps.push_back( { app, d, true } );
     }
 
-    // disabled lines, #!: registered, to start by hand, but not started automatically; they need a .conf
+    // disabled lines, #!: registered, to start by hand, but not started automatically
     for( const auto &app : pl.disabled )
     {
-        if( access( ( cfgDir + "/" + app.name + ".conf" ).c_str(), R_OK ) != 0 )
+        if( confMissing( app ) )
         {
-            warnings.push_back( "proclist line " + std::to_string( app.line ) + ": disabled " + app.name + " has no " +
-                                app.name + ".conf, not registered; use # for comments" );
             continue;
         }
         directiveMap d;
@@ -3425,8 +3452,9 @@ inline int xCtrl::doSync( bool summary )
         }
         if( isRunning.count( n ) )
         {
-            warnings.push_back( n + " removed from proclist but still running, so still registered; stop it first (" +
-                                m_prog + " stop " + n + "), then " + m_prog + " sync unregisters it" );
+            warnings.push_back( n + ( noConfs.count( n ) ? " has no " + n + ".conf" : " removed from proclist" ) +
+                                " but still running, so still registered; stop it first (" + m_prog + " stop " + n +
+                                "), then " + m_prog + " sync unregisters it" );
             keptRunning.push_back( n );
             continue;
         }
@@ -3480,7 +3508,8 @@ inline int xCtrl::doSync( bool summary )
         if( enabled( n ) )
         {
             toDisable.push_back( u.instance( n ) );
-            turnedOff.push_back( { n, "now removed from proclist" } );
+            turnedOff.push_back(
+                { n, noConfs.count( n ) ? "now has no " + n + ".conf" : "now removed from proclist" } );
         }
     }
     for( const auto &n : removed )

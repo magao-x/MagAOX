@@ -62,14 +62,24 @@ Unit names use the role in lower case. App names may contain `-`; units use them
 |--------------------------|----------------------------------------------------------------------------------|
 | `camsci1  picamCtrl`     | an app, registered and started automatically, with a watchdog                    |
 | `-camsci1  picamCtrl`    | an app, registered and started automatically, without a watchdog                 |
-| `#!camsci1  picamCtrl`   | a disabled app: registered if `camsci1.conf` exists, but started only by hand    |
+| `#!camsci1  picamCtrl`   | a disabled app: registered, but started only by hand                             |
 | `#!-camsci1  picamCtrl`  | a disabled app without a watchdog                                                |
 | `#camsci1  picamCtrl`    | a comment, like any line starting with `#` but not `#!`                          |
 | `#-camsci1  picamCtrl`   | a comment too                                                                    |
 
 `#!` may be followed by spaces: `#! camsci1 picamCtrl` is the same disabled app. A `#!` line that is not
-`NAME EXECUTABLE`, or whose app has no `.conf`, is reported by `sync` and otherwise ignored. Comments are never
-touched by `enable`, `disable`, `add` or `delete`.
+`NAME EXECUTABLE` is reported by `sync` and otherwise ignored. Comments are never touched by `enable`, `disable`,
+`add` or `delete`.
+
+Every app, enabled or disabled, needs its `.conf` in `/opt/MagAOX/config`, even an empty one. An app without one is
+not registered, so it is never started, and `sync` says:
+
+```
+error: camsci1 has no camsci1.conf - not registering to systemd
+```
+
+An app that was registered and loses its `.conf` is unregistered by the next `sync`, as if removed from the proclist;
+if it is still running it stays registered, with autostart off, until it is stopped.
 
 | Prefix      | Meaning                                                                         |
 |-------------|---------------------------------------------------------------------------------|
@@ -271,7 +281,7 @@ not make it safe against a memory-safety bug as root can still be taken back whi
 | xsup, group magaox          | `stop NAME...`         | Stop apps. They stay stopped until started again: systemd does not restart an app that was stopped on purpose, but `startup` or a reboot with `boot on` starts enabled ones. |
 | xsup, group magaox          | `shutdown NAME...\|--all` | As `stop`; `--all` stops every running app of the role, enabled or not, then the INDI server. |
 | xsup, group magaox          | `restart NAME...\|--all` | Restart apps; `--all` is `shutdown --all` then `startup`.              |
-| editors                     | `sync`                 | Bring systemd in line with the proclist and the `.conf` files: register new apps, rewrite the drop-ins of apps whose executable, `-` prefix or `[systemd]` settings changed, and set autostart from `#!`. Disabled apps (`#!`) with a `NAME.conf` are registered but not enabled: `start NAME` runs them, `startup` does not. Apps no longer in the proclist are unregistered, unless they are running: those are kept, with a warning to stop them first, but their autostart is turned off. Starts and stops nothing: an app newly disabled (`#!`) keeps running, with autostart off; a running app gets new settings when it is restarted. |
+| editors                     | `sync`                 | Bring systemd in line with the proclist and the `.conf` files: register new apps, rewrite the drop-ins of apps whose executable, `-` prefix or `[systemd]` settings changed, and set autostart from `#!`. Every app needs its `NAME.conf`, even an empty one, or it is not registered. Disabled apps (`#!`) are registered but not enabled: `start NAME` runs them, `startup` does not. Apps no longer in the proclist are unregistered, unless they are running: those are kept, with a warning to stop them first, but their autostart is turned off. Starts and stops nothing: an app newly disabled (`#!`) keeps running, with autostart off; a running app gets new settings when it is restarted. |
 | editors                     | `add NAME EXECUTABLE`  | Add the app to the proclist, disabled (`#!NAME EXECUTABLE`), and register it, to start by hand or `enable`. It needs `NAME.conf`, and must not be in the proclist already; otherwise nothing changes. `add -- -NAME EXECUTABLE` adds an app without a watchdog. |
 | editors                     | `enable NAME...\|--all` | Autostart on: remove the app's `#!` in the proclist, or add it, and register it if needed. `--all` enables every app in the proclist and every registered app. Does not start them. |
 | editors                     | `disable NAME...\|--all` | Autostart off: disable the app with `#!` in the proclist. It stays registered, to start by hand. `--all` disables every app. Does not stop them. |
