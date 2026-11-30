@@ -137,34 +137,37 @@ report to systemd must have the `-` prefix: it then gets no watchdog whatever is
 maths_s: running (pid: 4242), no watchdog
 ```
 
-A key is a systemd directive in any case: `runtimeMaxSec`, `RuntimeMaxSec` and `runtimemaxsec` all set
-`RuntimeMaxSec`, spelled as the host's systemd spells it. Any directive in the allow list (below) may be set, e.g.
+A key is a systemd directive. These are case-insensitive. `runtimeMaxSec`, `RuntimeMaxSec` and `runtimemaxsec` all set
+`RuntimeMaxSec`. Any directive in the allow list may be set via an app `.conf` or `magaox.conf`, and loaded, e.g. for
 `runtimeMaxSec`, `nice`, `cpuAffinity`, `memoryMax`, `limitMEMLOCK` or `environment`; `xctrl` writes each in the
-right section (`man systemd.unit`, `systemd.service`, `systemd.exec`, `systemd.kill`, `systemd.resource-control`).
-`xctrl` learns which directives exist, and in which section, from the host's systemd itself
-(`systemd --dump-configuration-items`); without that list `sync` stops with an error. Values are written as given, in
-any form systemd accepts, e.g. `500ms`, `2min`, `infinity` or `SIGABRT`, after systemd itself has checked them
-(`systemd-analyze verify` on a scratch unit, run as the caller, once per run for all values).
+right category (`systemd.unit`, `systemd.service`, `systemd.exec`, `systemd.kill`, `systemd.resource-control`).
+`xctrl` learns which directives exist, and in which section, from the host's systemd itself via
+`systemd --dump-configuration-items` so new directives with a `systemd` or OS update can be picked up automatically. 
+If that call fails (e.g. if --dump-configuration-items becomes deprecated in future systemd versions) `sync` stops with
+ an error. Values are written as given, in any form systemd accepts, e.g. `500ms`, `2min`, `infinity` or `SIGABRT`,
+after checking via `systemd-analyze verify` on a scratch unit, run as the caller for all values.
 
 ## The allow list
 
-`sync` writes the units as root, for any user who can edit the proclist and the `.conf` files. Many directives are
-applied by systemd as root, e.g. `StandardOutput=file:PATH` or `BindPaths`, and would let such a user become root.
-So a `[systemd]` key is used only if its directive is in the allow list. The allow list is two files, both owned by
-root and writable only by root, as is their directory:
+Many [systemd] directives are powerful and could alter desired system behavior or allow a malicious user to run with 
+elevated privileged, so a set of allow-list files specify which directives are permitted. An app `.conf` or `magaox.conf`
+`[systemd]` key is only used if its directive is in the allow list, otherwise it is ignored and a user is warned. There 
+are two files, the default directive allow list, and a local override which acts as a system-local modification to the 
+default allow-list. Both files and their parent directory are root:root.  
 
-| File                                        | What it holds                                         | `make install` in `utils/xctrl` |
+| File                                        | Contents                                              | `make install` in `utils/xctrl` |
 |---------------------------------------------|-------------------------------------------------------|----------------------------------|
-| `/etc/magaox/systemd-directives.txt`        | the defaults, one directive per line                  | replaced on every install, from `utils/xctrl/systemd-directives.txt`; do not edit it |
-| `/etc/magaox/systemd-directives.local.txt`  | the site's override: directives under `[allowed]` and `[disallowed]` | installed without entries, from `utils/xctrl/systemd-directives.local.txt`, only if it does not exist; otherwise not touched |
+| `/etc/magaox/systemd-directives.txt`        | default directives, one per line                      | replaced on every install, from `utils/xctrl/systemd-directives.txt`; DO NOT EDIT THE INSTALLED FILE. any per-system changes belong in the .local file. |
+| `/etc/magaox/systemd-directives.local.txt`  | local system override, section for `[allowed]` and `[disallowed]` | installed from `utils/xctrl/systemd-directives.local.txt` if it does not exist, otherwise not touched to prevent overwriting custom edits. |
 
-The valid directives are the defaults, plus those under `[allowed]`, minus those under `[disallowed]`. A directive in
-both the defaults and `[allowed]` is simply allowed; one under `[disallowed]` is not allowed even if the defaults or
-`[allowed]` list it; one in neither the defaults nor `[allowed]` is not allowed. So updates to the defaults reach
-every host, and each host keeps its own changes in the override. To change what a host allows, edit the override with
-`sudo`, as systemd spells each directive, `#` starting a comment:
+Valid directives are the defaults, plus those under `[allowed]`, minus those under `[disallowed]`. A directive in the
+default, but under `[disallowed]` is not allowed, even if it is also in the `[allowed]` section. Directives not 
+present in the default nor `[allowed]` are by default not allowed. Edit the .local file for modifications. 
+Example format:
 
 ```
+# Comments
+
 [allowed]
 RestrictRealtime
 
@@ -172,11 +175,10 @@ RestrictRealtime
 MemoryMax
 ```
 
-`sync` says what it read, and warns about a line of the override that is not a directive under a section, and about
-an allowed directive this systemd does not have:
+`sync` says what it read, and warns about invalid keys that may be misspelled or this version of systemd does not have: 
 
 ```
-parsed allow list /etc/magaox/systemd-directives.txt, taking 69 valid [systemd] directives from its 69 defaults; /etc/magaox/systemd-directives.local.txt override removed 1 directives, and added 1 additional directives
+parsed allow list /etc/magaox/systemd-directives.txt, taking 35 valid [systemd] directives from its 35 defaults; /etc/magaox/systemd-directives.local.txt override removed 3 directives, and added 1 additional directives
 ```
 
 Without the override only the defaults are used. Without the defaults, `sync`, and an editor's `start` or `startup`,

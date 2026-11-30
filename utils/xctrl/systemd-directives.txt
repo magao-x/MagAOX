@@ -1,20 +1,19 @@
 # The default systemd directives that the [systemd] section of magaox.conf or an app's .conf may set.
 #
-# make install in utils/xctrl installs this file as /etc/magaox/systemd-directives.txt, always overwriting it, so
-# do not edit the installed copy.  Site changes go in /etc/magaox/systemd-directives.local.txt, which adds
-# directives under [allowed] and removes them under [disallowed]; make install creates it once, without entries.
+# make install in utils/xctrl installs this file as /etc/magaox/systemd-directives.txt, always overwriting it.
+# Local edits go in /etc/magaox/systemd-directives.local.txt, which adds additional directives under [allowed]
+# or removes ones from the default under [disallowed]. make install creates an empty .local file if it does not exist.
 #
 # xctrl sync registers apps with systemd and includes any of the overrides in this allowlist if they are present 
 # in the <appname>.conf or magaox.conf files. The allowlist should only ever be root:root permissions so that 
 # a malicious systemd directive cannot be included in an app setting.   
 # 
-# A [systemd] key may start with a lower-case letter: watchdogSec is treated like WatchdogSec.
+# Keys for [systemd] loaded from this file and .local overrides are case-insensitive. 
 #
-# Dangerous or powerful directives should not be included, for example those that name files or paths systemd opens
-# or mounts as root (StandardOutput=file:..., StandardInput, StandardError, TTYPath, RootDirectory, RootImage, 
-# BindPaths, ReadWritePaths, LoadCredential, StateDirectory, LogsDirectory, PIDFile), that run commands (Exec...),
-# or that change who the app runs as or what it may do (User, Group, capabilities): any of those could allow an 
-# app to become root and do something malicious. 
+# Dangerous directives should not be included, for example those that name files or paths systemd opens or mounts 
+# as root, directives that grant elevated privileges to an app, or directives that would alter system behavior 
+# (StandardOutput=file:..., StandardInput, StandardError, TTYPath, RootDirectory, RootImage, BindPaths, ReadWritePaths, 
+# LoadCredential, StateDirectory, LogsDirectory, PIDFile, User, Group, Capabilities, Exec...)
 
 # The watchdog, start and stop timing, and restarts
 WatchdogSec
@@ -93,5 +92,5 @@ LimitRTPRIO
 LimitRTTIME
 
 # The app's environment, e.g. Environment=CUDA_VISIBLE_DEVICES=1 to choose its GPU
-Environment
-UnsetEnvironment
+# Environment
+# UnsetEnvironment
