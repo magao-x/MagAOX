@@ -318,23 +318,22 @@ timeoutStopSec = 60
 
 ## Dangerous directives
 
-
-xctrl sets any directive the allow list has; it refuses none for what it does. Adding one is the site's decision, so
-know these before adding them under `[allowed]` in `systemd-directives.local.txt`:
+xctrl sets any directive in the allow list, and can then be set via an app `.conf` or `magaox.conf` 
+The following are not recommended to be included to the allow list: 
 
 | Directives | Why they are dangerous |
 |---|---|
 | `ExecStart`, `ExecStartPre`, `ExecStartPost`, `ExecStop`, `ExecStopPost`, `ExecReload`, `ExecCondition` | run any command; a `+` prefix runs it as root, so a proclist editor could become root |
 | `User`, `Group`, `DynamicUser`, `SupplementaryGroups`, `PAMName` | change who the app runs as, e.g. root |
-| `AmbientCapabilities`, `CapabilityBoundingSet`, `SecureBits`, `NoNewPrivileges` | give the app privileges `xsup` does not have |
+| `AmbientCapabilities`, `CapabilityBoundingSet`, `SecureBits`, `NoNewPrivileges` | give the app privileges |
 | `StandardInput`, `StandardOutput`, `StandardError` (`file:...`), `TTYPath`, `PIDFile`, `RootDirectory`, `RootImage`, `BindPaths`, `ReadWritePaths`, `LoadCredential`, `StateDirectory`, `LogsDirectory`, `PermissionsStartOnly`, `RootDirectoryStartOnly` | make systemd open, create or mount files and paths as root, e.g. overwrite any file |
 | `FailureAction`, `SuccessAction`, `StartLimitAction`, `JobTimeoutAction` | act on the whole host, e.g. reboot it |
-| `Type`, `NotifyAccess`, `ExecStart`, `User` | set by xctrl itself; setting them breaks the units (use the `-` proclist prefix instead of `Type`) |
+| `Type`, `NotifyAccess`, `ExecStart`, `User` | set by xctrl itself, setting them alters system behavior |
 
 ## Directives that can not be used
 
-The apps ignore the `[systemd]` section; only `xctrl` reads it. A key that can not be used is a warning, and the app
-is registered without it, so with the role's value or systemd's default:
+The apps ignore the `[systemd]` section in their `.conf` files- only `xctrl` reads it. A key that can not be 
+used is a warning, and the app is registered without it, so with the role's value or systemd's default:
 
 ```
 warning: [systemd] runtimeMaxSec directive for maths_CO2 not in systemd-directives allow list; ignoring directive
@@ -342,12 +341,11 @@ warning: [systemd] fooSec directive for maths_CO2 does not exist on this version
 warning: [systemd] WatchdogSec = ten for maths_CO2 is an invalid value (systemd: Failed to parse sec value, ignoring: ten); ignoring directive
 ```
 
-Likewise a directive that may not be set, the same directive spelled twice, or a value with a control character.
-`sync` also warns once about entries of the allow list that this systemd does not have. Without `systemd-analyze`,
+`sync` also warns about entries in the allow list that this systemd version does not have. Without `systemd-analyze`,
 `sync` warns that values are not checked, and systemd ignores any it can not use when it loads the units. Only a
-missing executable keeps an app from being registered.
+missing executable or missing `.conf` keeps an app from being registered. An empty `[systemd]` will use the defaults.
 
-Example, in `camsci1.conf`:
+Another valid example `.conf`:
 
 ```
 [systemd]
