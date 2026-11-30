@@ -198,11 +198,106 @@ stop with:
 error: no directive allow list /etc/magaox/systemd-directives.txt: install it with sudo make install in utils/xctrl; nothing synced
 ```
 
-The default allows the watchdog, start and stop timing and restart directives (`WatchdogSec`, `TimeoutStartSec`,
-`RuntimeMaxSec`, `Restart`, `StartLimitBurst`, `KillSignal`, ...), the CPU (`Nice`, `CPUAffinity`,
-`CPUSchedulingPolicy`, `CPUSchedulingPriority`, `NUMAPolicy`, `AllowedCPUs`, ...), memory and I/O (`MemoryMax`,
-`TasksMax`, `IOWeight`, `OOMScoreAdjust`, ...), every `Limit...` (`LimitMEMLOCK`, `LimitRTPRIO`, `LimitCORE`, ...),
-and `Environment`, e.g. `environment = CUDA_VISIBLE_DEVICES=1` to choose a GPU.
+## Directives
+
+The table lists the directives considered for MagAO-X apps, whether the default allow list has them, the values
+systemd accepts, and what they do. Times are seconds (`10`), or with units (`500ms`, `2min`), or `infinity`; sizes are
+bytes, or with `K`, `M`, `G`, `T` (`1G`), or `infinity`. `Limit...` values are one number for both the soft and hard
+limit, or `soft:hard`. A directive set in neither `magaox.conf` nor the app's `.conf` has systemd's default, given
+below. Any directive not in the default list can be added on a host under `[allowed]` in
+`systemd-directives.local.txt`. See `man systemd.service`, `systemd.exec`, `systemd.kill`, `systemd.resource-control`.
+
+**Set by the apps themselves.** The C++ apps (MagAOXApp) set the real-time priority (`SCHED_FIFO`) of each of their
+worker threads, from options such as `framegrabber.threadPrio`, and move those threads to cpusets, from options such
+as `framegrabber.cpuset`, using their setuid root privileges. `CPUSchedulingPolicy`, `CPUSchedulingPriority`,
+`CPUAffinity` and `Nice` only set how the whole app starts: every thread it creates inherits them, and the app then
+changes its own threads as configured. So `CPUSchedulingPolicy=fifo` would make the app's INDI, logging and main
+threads real-time too; leave thread priorities and cpusets to the app's own configuration unless the whole app should
+change. Python apps do not set these, and need `LimitRTPRIO` to make a thread real-time without root.
+
+### Watchdog, timing and restarts
+
+| Directive | Default list | Values (systemd's default) | What it does |
+|---|---|---|---|
+| `WatchdogSec` | yes | time; `0` (default) | The app must send `WATCHDOG=1` this often once ready, or systemd kills it with SIGABRT, a core dump, and restarts it per `Restart`. `0` is no watchdog. |
+| `TimeoutStartSec` | yes | time, `infinity` (90s) | Time from launch to `READY=1`; past it, the start fails and the app is killed and restarted per `Restart`. `infinity` waits forever. |
+| `TimeoutStopSec` | yes | time, `infinity` (90s) | Time from the stop signal to exit; past it, SIGKILL. |
+| `TimeoutAbortSec` | yes | time, `infinity` (`TimeoutStopSec`) | Time a watchdog-aborted app has to write its core dump before SIGKILL. Raise it for apps with large memory. |
+| `RuntimeMaxSec` | yes | time, `infinity` (`infinity`) | Longest the app may run; then it is stopped as failed and restarted per `Restart`. |
+| `Restart` | yes | `no`, `always`, `on-success`, `on-failure`, `on-abnormal`, `on-watchdog`, `on-abort` (`no`) | When systemd restarts the app after it exits. An app stopped with `xctrl stop` is never restarted. `on-failure` covers a non-zero exit, a signal, a timeout and the watchdog. |
+| `RestartSec` | yes | time (100ms) | Wait before a restart. |
+| `RestartSteps` | yes | number (`0`) | With `RestartMaxDelaySec`, grow the wait from `RestartSec` to `RestartMaxDelaySec` over this many restarts, e.g. while hardware is missing. `0` keeps a constant wait. |
+| `RestartMaxDelaySec` | yes | time, `infinity` (`infinity`) | The longest wait reached by `RestartSteps`. |
+| `StartLimitIntervalSec` | yes | time (10s) | With `StartLimitBurst`: more than `StartLimitBurst` starts within this interval leave the app failed, not restarted, until `xctrl start` clears it. `0` disables the limit: the app restarts forever. |
+| `StartLimitBurst` | yes | number (5) | Starts allowed within `StartLimitIntervalSec`. `0` also disables the limit, so `StartLimitBurst=0` or `StartLimitIntervalSec=0` restarts forever. |
+| `WatchdogSignal` | no | signal (SIGABRT) | Signal sent when the watchdog expires; SIGABRT already gives a core dump. |
+| `TimeoutStartFailureMode`, `TimeoutStopFailureMode` | no | `terminate`, `abort`, `kill` (`terminate`) | Signal sent when a start or stop times out; `abort` dumps core of a hung app. |
+| `RuntimeRandomizedExtraSec` | no | time (0) | Random extra time added to `RuntimeMaxSec`. |
+| `RestartPreventExitStatus` | no | exit codes, signals | Exits that are never restarted, e.g. an app's configuration-error code. |
+| `RestartForceExitStatus` | no | exit codes, signals | Exits that are always restarted. |
+| `SuccessExitStatus` | no | exit codes, signals | Extra exits that count as clean. |
+| `KillSignal` | no | signal (SIGTERM) | First signal on stop; MagAOXApp shuts down cleanly on SIGTERM. |
+| `RestartKillSignal` | no | signal (`KillSignal`) | Stop signal for restarts only. |
+| `FinalKillSignal` | no | signal (SIGKILL) | Signal sent after `TimeoutStopSec`. |
+| `SendSIGKILL` | no | `yes`, `no` (`yes`) | `no` leaves an app that will not stop running forever. |
+| `SendSIGHUP` | no | `yes`, `no` (`no`) | Also send SIGHUP on stop, for shell-like programs. |
+| `OOMPolicy` | no | `continue`, `stop`, `kill` (`stop`) | What happens to the app when the kernel kills one of its processes for lack of memory; `stop` then restarts it per `Restart`. |
+
+### CPU
+
+| Directive | Default list | Values (systemd's default) | What it does |
+|---|---|---|---|
+| `Nice` | yes | -20 to 19 (0) | Normal-scheduling priority of the whole app; lower is higher priority. No effect on real-time threads. |
+| `CPUAffinity` | yes | CPU list, e.g. `0 2-5` (all) | Cores the app starts on; its threads inherit them, and the app may change them (cpusets). |
+| `CPUSchedulingPolicy` | yes | `other`, `batch`, `idle`, `fifo`, `rr` (`other`) | Scheduling of the whole app; `fifo` and `rr` are real-time, for every thread, see above. |
+| `CPUSchedulingPriority` | yes | 1 to 99, for `fifo` and `rr` | Real-time priority of the whole app. |
+| `CPUSchedulingResetOnFork` | no | `yes`, `no` (`no`) | New threads and child processes do not inherit real-time scheduling. |
+| `NUMAPolicy`, `NUMAMask` | no | `default`, `preferred`, `bind`, `interleave`, `local`; node list | Which NUMA nodes the app's memory comes from, on multi-socket hosts. |
+| `IOSchedulingClass`, `IOSchedulingPriority` | no | `realtime`, `best-effort`, `idle`; 0 to 7 | Disk priority; no effect with the `none` scheduler NVMe disks often use. |
+| `TimerSlackNSec` | no | nanoseconds (50000) | How late a sleep may wake; real-time threads already get none. |
+| `CPUWeight`, `StartupCPUWeight` | no | 1 to 10000 (100) | Share of CPU when the host is busy; the second during boot only. |
+| `CPUQuota`, `CPUQuotaPeriodSec` | no | percent, e.g. `50%`; time (100ms) | Hard CPU cap; throttling adds latency spikes. |
+| `AllowedCPUs`, `StartupAllowedCPUs`, `AllowedMemoryNodes` | no | CPU or node list | Cores and NUMA nodes the kernel confines the app to; the app can not widen them, which may clash with its cpusets. |
+
+### Memory
+
+| Directive | Default list | Values (systemd's default) | What it does |
+|---|---|---|---|
+| `MemoryMax` | yes | size, percent of RAM, `infinity` (`infinity`) | Hard cap: above it the kernel kills the app for lack of memory, and `OOMPolicy` applies. Guards the host against a leak. |
+| `MemoryHigh` | yes | size, percent, `infinity` (`infinity`) | Soft cap: above it the app is slowed and its memory reclaimed, not killed. |
+| `MemorySwapMax` | yes | size, `infinity` (`infinity`) | Swap the app may use; `0` keeps it out of swap, for steady latency. |
+| `OOMScoreAdjust` | yes | -1000 to 1000 (0) | How likely the kernel is to kill this app when the host runs out of memory; -1000 never. |
+| `MemoryMin`, `MemoryLow` | no | size | Memory protected from being reclaimed (hard, soft). |
+| `MemoryZSwapMax` | no | size | Compressed swap the app may use. |
+| `TasksMax` | no | number, percent, `infinity` | Most threads and processes; the default is high enough for MagAO-X apps. |
+| `IOWeight` | no | 1 to 10000 (100) | Share of disk bandwidth when contended. |
+| `ManagedOOMPreference` | no | `none`, `avoid`, `omit` | Only with `systemd-oomd` running. |
+
+### Resource limits (ulimit)
+
+| Directive | Default list | Values (systemd's default) | What it does |
+|---|---|---|---|
+| `LimitCORE` | yes | size, `infinity` (host's) | Core dump size: `0` none, `infinity` full dumps of crashes and watchdog aborts. |
+| `LimitNOFILE` | yes | number (1024 soft) | Open files and sockets; raise it for apps with many clients, FIFOs or files. |
+| `LimitMEMLOCK` | yes | size, `infinity` (8M) | Memory the app may lock in RAM (`mlock`); real-time apps that lock their buffers need `infinity`. |
+| `LimitRTPRIO` | yes | 0 to 99 (0) | Highest real-time priority a thread may take without root; Python apps need it to use `fifo`. |
+| `LimitRTTIME` | yes | microseconds or time, `infinity` (`infinity`) | CPU time a real-time thread may use without blocking before SIGXCPU; catches a runaway loop, but kills apps that busy-wait on purpose. |
+| `LimitSTACK` | yes | size, `infinity` (8M) | Stack of the main thread, and the default stack of new threads. |
+| `LimitNICE` | no | number | How high the app may raise its own priority without root. |
+| `LimitCPU`, `LimitFSIZE`, `LimitDATA`, `LimitSIGPENDING`, `LimitMSGQUEUE` | no | number, size | CPU seconds, file size, heap, queued signals, message queue bytes. |
+| `LimitAS` | no | size | Address space; breaks CUDA apps, which reserve large address ranges. |
+| `LimitNPROC` | no | number | Counts all of `xsup`'s processes, not just the app's. |
+| `LimitRSS`, `LimitLOCKS` | no | | No effect on Linux. |
+
+### Environment
+
+| Directive | Default list | Values | What it does |
+|---|---|---|---|
+| `Environment` | no | `NAME=value ...` | Sets variables, e.g. `CUDA_VISIBLE_DEVICES=1` to choose a GPU. A variable can change what code the app loads, e.g. `LD_PRELOAD`, so allow it per host. |
+| `UnsetEnvironment` | no | names | Removes variables the template or `/etc/magaox-<role>/environment` sets. |
+
+## Dangerous directives
+
 
 xctrl sets any directive the allow list has; it refuses none for what it does. Adding one is the site's decision, so
 know these before adding them under `[allowed]` in `systemd-directives.local.txt`:
@@ -215,6 +310,8 @@ know these before adding them under `[allowed]` in `systemd-directives.local.txt
 | `StandardInput`, `StandardOutput`, `StandardError` (`file:...`), `TTYPath`, `PIDFile`, `RootDirectory`, `RootImage`, `BindPaths`, `ReadWritePaths`, `LoadCredential`, `StateDirectory`, `LogsDirectory`, `PermissionsStartOnly`, `RootDirectoryStartOnly` | make systemd open, create or mount files and paths as root, e.g. overwrite any file |
 | `FailureAction`, `SuccessAction`, `StartLimitAction`, `JobTimeoutAction` | act on the whole host, e.g. reboot it |
 | `Type`, `NotifyAccess`, `ExecStart`, `User` | set by xctrl itself; setting them breaks the units (use the `-` proclist prefix instead of `Type`) |
+
+## Directives that can not be used
 
 The apps ignore the `[systemd]` section; only `xctrl` reads it. A key that can not be used is a warning, and the app
 is registered without it, so with the role's value or systemd's default:
@@ -237,7 +334,7 @@ Example, in `camsci1.conf`:
 timeoutStartSec = 180
 watchdogSec = 20
 restart = on-failure
-killSignal = SIGINT
+memoryMax = 4G
 limitMEMLOCK = infinity
 ```
 

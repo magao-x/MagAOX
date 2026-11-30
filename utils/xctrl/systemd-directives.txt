@@ -17,80 +17,34 @@
 
 # The watchdog, start and stop timing, and restarts
 WatchdogSec
-WatchdogSignal
 TimeoutStartSec
 TimeoutStopSec
 TimeoutAbortSec
-TimeoutStartFailureMode
-TimeoutStopFailureMode
 RuntimeMaxSec
-RuntimeRandomizedExtraSec
 Restart
 RestartSec
 RestartSteps
 RestartMaxDelaySec
-RestartPreventExitStatus
-RestartForceExitStatus
-SuccessExitStatus
 StartLimitIntervalSec
 StartLimitBurst
-KillSignal
-RestartKillSignal
-FinalKillSignal
-SendSIGKILL
-SendSIGHUP
-OOMPolicy
 
-# CPU: priority, real-time scheduling, which cores and NUMA nodes
+# CPU: priority and real-time scheduling of the whole app, and which cores it starts on
 Nice
 CPUAffinity
 CPUSchedulingPolicy
 CPUSchedulingPriority
-CPUSchedulingResetOnFork
-NUMAPolicy
-NUMAMask
-IOSchedulingClass
-IOSchedulingPriority
-TimerSlackNSec
-CPUWeight
-StartupCPUWeight
-CPUQuota
-CPUQuotaPeriodSec
-AllowedCPUs
-StartupAllowedCPUs
-AllowedMemoryNodes
 
-# Memory, tasks and I/O of the app's own cgroup, and how the kernel treats it when memory runs out
-MemoryMin
-MemoryLow
-MemoryHigh
+# Memory of the app's own cgroup, and how the kernel treats it when memory runs out
 MemoryMax
+MemoryHigh
 MemorySwapMax
-MemoryZSwapMax
-TasksMax
-IOWeight
 OOMScoreAdjust
-ManagedOOMPreference
 
-# Resource limits of the app's processes (ulimit), e.g. LimitMEMLOCK=infinity for shared memory, LimitRTPRIO for
-# real-time threads, LimitCORE=infinity for full core dumps
-LimitCPU
-LimitFSIZE
-LimitDATA
-LimitSTACK
+# Resource limits of the app's processes (ulimit): LimitCORE=infinity for full core dumps, LimitMEMLOCK=infinity
+# for locked memory, LimitRTPRIO for real-time threads without root
 LimitCORE
-LimitRSS
 LimitNOFILE
-LimitAS
-LimitNPROC
 LimitMEMLOCK
-LimitLOCKS
-LimitSIGPENDING
-LimitMSGQUEUE
-LimitNICE
 LimitRTPRIO
 LimitRTTIME
-
-# The app's environment, e.g. Environment=CUDA_VISIBLE_DEVICES=1 to choose its GPU
-# Environment
-# UnsetEnvironment
+LimitSTACK
