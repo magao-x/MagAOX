@@ -289,6 +289,32 @@ TEST_CASE( "xctrl reads systemd-analyze verify output", "[xctrl]" )
     REQUIRE( bad[6] == "Failed to parse sec value, ignoring: ten" );
 }
 
+/// A site's override adds directives under [allowed] and removes them under [disallowed].
+/**
+ * \ingroup xctrl_unit_test
+ */
+TEST_CASE( "xctrl applies the allow list override", "[xctrl]" )
+{
+    std::istringstream def( "# defaults\nWatchdogSec\nMemoryMax\nNice\n" );
+    allowList          defaults = parseAllowList( def );
+
+    std::istringstream lo( "# header\nStrayLine\n\n[allowed]\nLimitRTPRIO   # real-time\nWatchdogSec\nTasksMax\n"
+                           "\n[disallowed]\nMemoryMax\nTasksMax\nnot-a-name\n" );
+    allowOverride      o = parseAllowOverride( lo );
+    REQUIRE( o.allowed.size() == 3 );
+    REQUIRE( o.disallowed.size() == 2 );
+    REQUIRE( o.warnings.size() == 2 ); // StrayLine before any section, not-a-name
+    REQUIRE( o.warnings[0].find( "line 2, StrayLine" ) != std::string::npos );
+
+    // defaults plus [allowed], minus [disallowed]: in both is nothing special, and [disallowed] wins
+    allowList allow = applyOverride( defaults, o );
+    REQUIRE( allow == allowList{ "LimitRTPRIO", "Nice", "WatchdogSec" } );
+
+    // an empty override, as make install writes it, changes nothing
+    std::istringstream empty( "# header\n\n[allowed]\n\n[disallowed]\n" );
+    REQUIRE( applyOverride( defaults, parseAllowOverride( empty ) ) == defaults );
+}
+
 /// Unit names use the role in lower case and map back to app names.
 /**
  * \ingroup xctrl_unit_test

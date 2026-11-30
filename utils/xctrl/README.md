@@ -35,8 +35,8 @@ For `MAGAOX_ROLE=ICC`, `xctrl sync` writes:
     environment                           optional, not generated: extra environment for all apps
 
 /etc/magaox/
-    systemd-directives.txt                systemd default allowlist for directives, installed via `make install` in utils/xctrl
-    systemd-directives.local.txt          allowlist xctrl uses for app `.conf` and `magaox.conf` directives. Users edit this
+    systemd-directives.txt                default allow list of [systemd] directives, replaced by every `make install`
+    systemd-directives.local.txt          the site's override: [allowed] and [disallowed] directives. Users edit this
 ```
 
 The proclist says what should be registered; the drop-ins and links are what is registered. An app is registered when
@@ -150,23 +150,40 @@ any form systemd accepts, e.g. `500ms`, `2min`, `infinity` or `SIGABRT`, after s
 
 `sync` writes the units as root, for any user who can edit the proclist and the `.conf` files. Many directives are
 applied by systemd as root, e.g. `StandardOutput=file:PATH` or `BindPaths`, and would let such a user become root.
-So a `[systemd]` key is used only if its directive is in the allow list, one directive per line, `#` starting a
-comment. xctrl reads `/etc/magaox/systemd-directives.local.txt`, or, if it does not exist,
-`/etc/magaox/systemd-directives.txt`. The file must be owned by root and writable only by root, as must its directory;
-edit the `.local` copy with `sudo` to add or remove directives.
+So a `[systemd]` key is used only if its directive is in the allow list. The allow list is two files, both owned by
+root and writable only by root, as is their directory:
 
-`make install` in `utils/xctrl` installs two files, root:root 0644:
+| File                                        | What it holds                                         | `make install` in `utils/xctrl` |
+|---------------------------------------------|-------------------------------------------------------|----------------------------------|
+| `/etc/magaox/systemd-directives.txt`        | the defaults, one directive per line                  | replaced on every install, from `utils/xctrl/systemd-directives.txt`; do not edit it |
+| `/etc/magaox/systemd-directives.local.txt`  | the site's override: directives under `[allowed]` and `[disallowed]` | installed without entries, from `utils/xctrl/systemd-directives.local.txt`, only if it does not exist; otherwise not touched |
 
-| File                                        | `make install`                                                     |
-|---------------------------------------------|--------------------------------------------------------------------|
-| `/etc/magaox/systemd-directives.txt`        | the defaults, `utils/xctrl/systemd-directives.txt`, always overwritten; it warns if they differ from the file that was there. Do not edit it. |
-| `/etc/magaox/systemd-directives.local.txt`  | a copy of the defaults, made only if it does not exist; never changed afterwards. This is the file to edit, and the one xctrl reads. |
-
-After an update, compare the two to pick up new defaults. With neither file, `sync`, and an editor's `start` or
-`startup`, stop with:
+The valid directives are the defaults, plus those under `[allowed]`, minus those under `[disallowed]`. A directive in
+both the defaults and `[allowed]` is simply allowed; one under `[disallowed]` is not allowed even if the defaults or
+`[allowed]` list it; one in neither the defaults nor `[allowed]` is not allowed. So updates to the defaults reach
+every host, and each host keeps its own changes in the override. To change what a host allows, edit the override with
+`sudo`, as systemd spells each directive, `#` starting a comment:
 
 ```
-error: no directive allow list /etc/magaox/systemd-directives.local.txt or systemd-directives.txt: install it with sudo make install in utils/xctrl; nothing synced
+[allowed]
+RestrictRealtime
+
+[disallowed]
+MemoryMax
+```
+
+`sync` says what it read, and warns about a line of the override that is not a directive under a section, and about
+an allowed directive this systemd does not have:
+
+```
+parsed allow list /etc/magaox/systemd-directives.txt, taking 69 valid [systemd] directives from its 69 defaults; /etc/magaox/systemd-directives.local.txt override removed 1 directives, and added 1 additional directives
+```
+
+Without the override only the defaults are used. Without the defaults, `sync`, and an editor's `start` or `startup`,
+stop with:
+
+```
+error: no directive allow list /etc/magaox/systemd-directives.txt: install it with sudo make install in utils/xctrl; nothing synced
 ```
 
 The default allows the watchdog, start and stop timing and restart directives (`WatchdogSec`, `TimeoutStartSec`,
@@ -176,7 +193,7 @@ The default allows the watchdog, start and stop timing and restart directives (`
 and `Environment`, e.g. `environment = CUDA_VISIBLE_DEVICES=1` to choose a GPU.
 
 xctrl sets any directive the allow list has; it refuses none for what it does. Adding one is the site's decision, so
-know these before adding them to `systemd-directives.local.txt`:
+know these before adding them under `[allowed]` in `systemd-directives.local.txt`:
 
 | Directives | Why they are dangerous |
 |---|---|

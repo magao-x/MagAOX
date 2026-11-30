@@ -21,8 +21,8 @@ $(LOGGEN):
 # completed, for users whose ~/.bashrc enables bash-completion; the profile.d hook loads it for every other user
 COMPLETIONS_DIR ?= /usr/share/bash-completion/completions
 
-# the root-owned allow lists of [systemd] directives: the defaults, always overwritten, and the local copy xctrl
-# reads first, a copy of the defaults made only if it does not exist
+# the root-owned allow lists of [systemd] directives: the defaults, replaced on every install, and the site's
+# overrides, [allowed] and [disallowed], installed without entries only if the file does not exist
 ALLOW_DIR     = /etc/magaox
 ALLOW_DEFAULT = $(ALLOW_DIR)/systemd-directives.txt
 ALLOW_LIST    = $(ALLOW_DIR)/systemd-directives.local.txt
@@ -37,16 +37,16 @@ install: all
 	sudo install -m 0644 xctrl.bash-completion $(COMPLETIONS_DIR)/$(TARGET)
 	sudo install -m 0644 xctrl_completion.sh /etc/profile.d/xctrl_completion.sh
 	@if [ -e $(ALLOW_DEFAULT) ] && ! cmp -s systemd-directives.txt $(ALLOW_DEFAULT); then \
-	  echo "warning: the systemd-directives.txt installed differs from the $(ALLOW_DEFAULT) that was there;" \
-	       "any site edits belong in $(ALLOW_LIST)"; \
+	  echo "note: the default allow list $(ALLOW_DEFAULT) is replaced by a different version;" \
+	       "site changes belong in $(ALLOW_LIST)"; \
 	fi
 	sudo install -d -o root -g root -m 0755 $(ALLOW_DIR)
 	sudo install -o root -g root -m 0644 systemd-directives.txt $(ALLOW_DEFAULT)
 	@if [ -e $(ALLOW_LIST) ]; then \
-	  echo "$(ALLOW_LIST) exists, kept: xctrl reads it, so add or remove directives there"; \
+	  echo "$(ALLOW_LIST) exists, not touched"; \
 	else \
-	  sudo install -o root -g root -m 0644 systemd-directives.txt $(ALLOW_LIST) && \
-	  echo "installed $(ALLOW_LIST), a copy of the defaults: xctrl reads it, so add or remove directives there"; \
+	  sudo install -o root -g root -m 0644 systemd-directives.local.txt $(ALLOW_LIST) && \
+	  echo "installed $(ALLOW_LIST), without entries: add [allowed] and [disallowed] directives there"; \
 	fi
 
 .PHONY: clean

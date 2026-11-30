@@ -1,8 +1,8 @@
 # The default systemd directives that the [systemd] section of magaox.conf or an app's .conf may set.
 #
-# make install in utils/xctrl installs this file as /etc/magaox/systemd-directives.txt, always overwriting it, and
-# copies it to /etc/magaox/systemd-directives.local.txt if it does not exist.  xctrl reads the .local copy, or
-# falls back to standard systemd-directives.txt. 
+# make install in utils/xctrl installs this file as /etc/magaox/systemd-directives.txt, always overwriting it, so
+# do not edit the installed copy.  Site changes go in /etc/magaox/systemd-directives.local.txt, which adds
+# directives under [allowed] and removes them under [disallowed]; make install creates it once, without entries.
 #
 # xctrl sync registers apps with systemd and includes any of the overrides in this allowlist if they are present 
 # in the <appname>.conf or magaox.conf files. The allowlist should only ever be root:root permissions so that 

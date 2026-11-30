@@ -185,11 +185,35 @@ double timespanSeconds( const std::string &span /**< [in] the time span */ );
 /// The systemd directives `[systemd]` sections may set, one name per line, `#` comments
 typedef std::set<std::string> allowList;
 
-/// Read a directive allow list, e.g. /etc/magaox/systemd-directives.local.txt
+/// Read the default directive allow list, /etc/magaox/systemd-directives.txt
 /**
  * \returns the directive names; names that are not plain words are skipped
  */
 allowList parseAllowList( std::istream &in /**< [in] the list */ );
+
+/// A site's changes to the default allow list, from /etc/magaox/systemd-directives.local.txt
+/**
+ * \ingroup xctrl
+ */
+struct allowOverride
+{
+    allowList                allowed;    ///< directives under [allowed], added to the defaults
+    allowList                disallowed; ///< directives under [disallowed], removed from the defaults and [allowed]
+    std::vector<std::string> warnings;   ///< lines that are not under [allowed] or [disallowed]
+};
+
+/// Read a site's override of the allow list: directives under `[allowed]` and `[disallowed]`, `#` comments
+/**
+ * \returns the directives of each section, and a warning for each line outside them
+ */
+allowOverride parseAllowOverride( std::istream &in /**< [in] the override file */ );
+
+/// Apply an override to the default allow list: the defaults, plus [allowed], minus [disallowed]
+/**
+ * \returns the directives that may be set
+ */
+allowList applyOverride( const allowList     &defaults, /**< [in] the default allow list */
+                         const allowOverride &local /**< [in] the site's override */ );
 
 /// Collect systemd directives from the `[systemd]` section of a configuration
 /** Each key is a systemd directive, in any case: `runtimeMaxSec = 20` and `cpuAffinity = 2` set `RuntimeMaxSec=20` and
@@ -408,8 +432,10 @@ class xCtrl
     bool      m_privileged{ false };  ///< may edit the proclist and sync it: root, or a user who can write the proclist
     bool      m_allowRead{ false };   ///< the directive allow list has been read
     bool      m_allowOk{ false };     ///< it was there, and safe to use
-    allowList m_allow;                ///< the directive allow list
-    std::string m_allowError;         ///< why it can not be used
+    allowList m_allow;                ///< the directives that may be set: the defaults with the site's override
+    allowOverride m_allowLocal;       ///< the site's override, if it has one
+    std::string   m_allowSummary;     ///< what was read, for sync to report
+    std::string   m_allowError;       ///< why it can not be used
 
     /// systemd's verdict on each `[systemd]` value checked: "Directive=value": "" if valid, else systemd's message
     std::map<std::string, std::string> m_valueChecks;
@@ -436,9 +462,9 @@ class xCtrl
     /// The proclist of the role
     std::string proclistPath() const;
 
-    /// The root-owned allow list of the systemd directives `[systemd]` sections may set: the local copy,
-    /// systemd-directives.local.txt, if it exists, else the installed defaults, systemd-directives.txt
-    std::string allowListPath() const;
+    /// The root-owned default allow list of the systemd directives `[systemd]` sections may set,
+    /// systemd-directives.txt, or with local true the site's override of it, systemd-directives.local.txt
+    std::string allowListPath( bool local = false /**< [in] [optional] the override instead */ ) const;
 
     ///@}
 
@@ -559,8 +585,9 @@ class xCtrl
      */
     int stopApps( const std::vector<std::string> &names /**< [in] the app names */ );
 
-    /// The directive allow list, read once: it must exist, and, outside tests, be owned by root and writable by
-    /// root only, as must its directory; and this systemd's list of directives must be known
+    /// The directive allow list, read once: the defaults, which must exist, with the site's override, if any,
+    /// applied.  Outside tests both files, and their directory, must be owned by root and writable by root only;
+    /// and this systemd's list of directives must be known
     /**
      * \returns the list, or nullptr with the reason in m_allowError
      */
@@ -1121,6 +1148,47 @@ inline allowList parseAllowList( std::istream &in )
     return allow;
 }
 
+inline allowOverride parseAllowOverride( std::istream &in )
+{
+    allowOverride o;
+    allowList    *section = nullptr;
+    int           n       = 0;
+    for( std::string l; std::getline( in, l ); )
+    {
+        ++n;
+        std::string d = trim( l.substr( 0, l.find( '#' ) ) );
+        if( d.empty() )
+        {
+            continue;
+        }
+        if( d == "[allowed]" || d == "[disallowed]" )
+        {
+            section = d == "[allowed]" ? &o.allowed : &o.disallowed;
+        }
+        else if( !section || !std::all_of( d.begin(), d.end(), []( char c ) { return isalnum( (unsigned char)c ); } ) )
+        {
+            o.warnings.push_back( "line " + std::to_string( n ) + ", " + d +
+                                  ", is not a directive under [allowed] or [disallowed]; ignored" );
+        }
+        else
+        {
+            section->insert( d );
+        }
+    }
+    return o;
+}
+
+inline allowList applyOverride( const allowList &defaults, const allowOverride &local )
+{
+    allowList allow = defaults;
+    allow.insert( local.allowed.begin(), local.allowed.end() );
+    for( const auto &d : local.disallowed )
+    {
+        allow.erase( d );
+    }
+    return allow;
+}
+
 inline void systemdSettings( directiveMap             &dirs,
                              std::vector<std::string> &warnings,
                              const confMap            &conf,
@@ -1574,11 +1642,9 @@ inline std::string xCtrl::proclistPath() const
     return m_top + "/" + MAGAOX_configRelPath + "/proclist_" + m_role + ".txt";
 }
 
-inline std::string xCtrl::allowListPath() const
+inline std::string xCtrl::allowListPath( bool local ) const
 {
-    std::string dir = m_sysroot + "/etc/magaox/", local = dir + "systemd-directives.local.txt";
-    struct stat st;
-    return lstat( local.c_str(), &st ) == 0 ? local : dir + "systemd-directives.txt";
+    return m_sysroot + "/etc/magaox/systemd-directives" + ( local ? ".local" : "" ) + ".txt";
 }
 
 inline void xCtrl::usage( std::ostream &os ) const
@@ -1607,7 +1673,8 @@ inline void xCtrl::usage( std::ostream &os ) const
           "                         new and changed apps, set autostart from #!, unregister apps no\n"
           "                         longer in the proclist unless they are running; starts and stops\n"
           "                         nothing.  [systemd] directives must be in the root-owned allow list\n"
-          "                         /etc/magaox/systemd-directives.local.txt, else systemd-directives.txt\n"
+          "                         /etc/magaox/systemd-directives.txt, with the site's [allowed] and\n"
+          "                         [disallowed] in /etc/magaox/systemd-directives.local.txt\n"
           "  add NAME EXECUTABLE    add the app to the proclist disabled (#!), and register it; it needs\n"
           "                         NAME.conf; add -- -NAME EXECUTABLE for an app without a watchdog\n"
           "  enable NAME...|--all   autostart on: remove the app's #! in the proclist (adding it if\n"
@@ -2179,22 +2246,27 @@ inline const allowList *xCtrl::allowedDirectives()
     }
     m_allowRead = true;
 
-    std::string path = allowListPath(), dir = path.substr( 0, path.rfind( '/' ) );
-    struct stat fs, ds;
+    std::string path = allowListPath(), local = allowListPath( true ), dir = path.substr( 0, path.rfind( '/' ) );
+    struct stat fs, ls, ds;
     if( lstat( path.c_str(), &fs ) < 0 || !S_ISREG( fs.st_mode ) )
     {
-        m_allowError = "no directive allow list " + path.substr( 0, path.rfind( '/' ) + 1 ) +
-                       "systemd-directives.local.txt or systemd-directives.txt: install it with sudo make install in "
-                       "utils/xctrl";
+        m_allowError = "no directive allow list " + path + ": install it with sudo make install in utils/xctrl";
+        return nullptr;
+    }
+    bool hasLocal = lstat( local.c_str(), &ls ) == 0;
+    if( hasLocal && !S_ISREG( ls.st_mode ) )
+    {
+        m_allowError = local + " is not a regular file";
         return nullptr;
     }
 
-    // it decides what root writes into units, so only root may change it; tests (--sysroot) are exempt
-    bool safe = [&]( const struct stat &s ) { return s.st_uid == 0 && !( s.st_mode & ( S_IWGRP | S_IWOTH ) ); }( fs );
+    // they decide what root writes into units, so only root may change them; tests (--sysroot) are exempt
+    auto safe = []( const struct stat &s ) { return s.st_uid == 0 && !( s.st_mode & ( S_IWGRP | S_IWOTH ) ); };
     if( m_sysroot.empty() &&
-        ( !safe || lstat( dir.c_str(), &ds ) < 0 || ds.st_uid != 0 || ( ds.st_mode & ( S_IWGRP | S_IWOTH ) ) ) )
+        ( !safe( fs ) || ( hasLocal && !safe( ls ) ) || lstat( dir.c_str(), &ds ) < 0 || !safe( ds ) ) )
     {
-        m_allowError = path + " and " + dir + " must be owned by root and writable only by root";
+        m_allowError = path + ( hasLocal ? ", " + local : "" ) + " and " + dir +
+                       " must be owned by root and writable only by root";
         return nullptr;
     }
 
@@ -2206,7 +2278,29 @@ inline const allowList *xCtrl::allowedDirectives()
     }
 
     std::ifstream f( path );
-    m_allow   = parseAllowList( f );
+    allowList     defaults = parseAllowList( f );
+    if( hasLocal )
+    {
+        std::ifstream lf( local );
+        m_allowLocal = parseAllowOverride( lf );
+    }
+    m_allow = applyOverride( defaults, m_allowLocal );
+
+    // what the override changed: defaults it removed, and directives it added that the defaults do not have
+    size_t removed = 0, added = 0;
+    for( const auto &d : defaults )
+    {
+        removed += !m_allow.count( d );
+    }
+    for( const auto &d : m_allow )
+    {
+        added += !defaults.count( d );
+    }
+    m_allowSummary = "parsed allow list " + path + ", taking " + std::to_string( m_allow.size() ) +
+                     " valid [systemd] directives from its " + std::to_string( defaults.size() ) + " defaults; " +
+                     ( hasLocal ? local + " override removed " + std::to_string( removed ) + " directives, and added " +
+                                      std::to_string( added ) + " additional directives"
+                                : "no override, " + local );
     m_allowOk = true;
     return &m_allow;
 }
@@ -3186,13 +3280,21 @@ inline int xCtrl::doSync( bool summary )
                               << " app(s) registered, " << roles[u.lrole].running.size() << " running";
     }
 
-    // allow list entries this systemd does not have
+    // the allow list, the override's lines that are not directives, and the entries this systemd does not have
+    if( summary )
+    {
+        say( msgLevel::info ) << m_allowSummary;
+    }
+    for( const auto &w : m_allowLocal.warnings )
+    {
+        warnings.push_back( allowListPath( true ) + " " + w );
+    }
     const directiveSections &sections = systemdDirectives();
     for( const auto &d : *allow )
     {
         if( !sections.empty() && !sections.count( d ) )
         {
-            warnings.push_back( allowListPath() + " allows " + d +
+            warnings.push_back( allowListPath( m_allowLocal.allowed.count( d ) > 0 ) + " allows " + d +
                                 ", which does not exist on this version of systemd" );
         }
     }
