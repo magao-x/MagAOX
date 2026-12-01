@@ -3845,7 +3845,7 @@ xCtrl::showProps( const std::vector<std::string> &names )
         "show",
         "--no-pager",
         "-p",
-        "Id,ActiveState,SubState,MainPID,NRestarts,Result,WatchdogUSec,WatchdogTimestampMonotonic,"
+        "Id,ActiveState,SubState,MainPID,NRestarts,Result,WatchdogUSec,TimeoutStartUSec,WatchdogTimestampMonotonic,"
         "ExecMainStartTimestampMonotonic,CPUUsageNSec,MemoryCurrent,ControlGroup,NeedDaemonReload" };
     for( const auto &n : names )
     {
@@ -4072,7 +4072,7 @@ inline int xCtrl::cmdStatus()
     char buf[512];
     snprintf( buf,
               sizeof( buf ),
-              "%-*s %-*s %*s %-9s %8s %10s %9s %8s %7s %9s %9s\n",
+              "%-*s %-*s %*s %-9s %8s %10s %9s %8s %12s %7s %9s %9s\n",
               wName,
               "NAME",
               wState,
@@ -4084,6 +4084,7 @@ inline int xCtrl::cmdStatus()
               "UPTIME(s)",
               "PING(s)",
               "WATCHDOG",
+              "WATCHSTARTUP",
               "CPU%",
               "MEM(MiB)",
               "GPU(MiB)" );
@@ -4100,6 +4101,28 @@ inline int xCtrl::cmdStatus()
         else if( p.count( "WatchdogUSec" ) )
         {
             wd = p["WatchdogUSec"];
+        }
+
+        // the start timeout: how long systemd waits for READY=1; an app with the - prefix sends none, so has none
+        appEntry    a;
+        std::string ws = "-";
+        if( registryRead( a, r.name ) && !a.notifies() )
+        {
+            ws = "none";
+        }
+        else if( p.count( "TimeoutStartUSec" ) )
+        {
+            ws = p["TimeoutStartUSec"];
+        }
+        else if( regs.count( r.name ) )
+        {
+            // systemd did not say: the drop-in's, else systemd's default
+            std::ifstream      f( unitDir() + "/" + u.instance( r.name ) + ".d/override.conf" );
+            std::ostringstream text;
+            text << f.rdbuf();
+            directiveMap d = unitDirectives( text.str() );
+            ws             = d.count( "TimeoutStartSec" ) ? d["TimeoutStartSec"] : "90s";
+            ws += std::all_of( ws.begin(), ws.end(), []( char c ) { return isdigit( (unsigned char)c ); } ) ? "s" : "";
         }
         char v[64];
         if( !pid.empty() )
@@ -4135,7 +4158,7 @@ inline int xCtrl::cmdStatus()
         }
         snprintf( buf,
                   sizeof( buf ),
-                  "%-*s %-*s %*s %-9s %8s %10s %9s %8s %7s %9s %9s",
+                  "%-*s %-*s %*s %-9s %8s %10s %9s %8s %12s %7s %9s %9s",
                   wName,
                   r.name.c_str(),
                   wState,
@@ -4147,6 +4170,7 @@ inline int xCtrl::cmdStatus()
                   up.c_str(),
                   ping.c_str(),
                   wd.c_str(),
+                  ws.c_str(),
                   cpu.c_str(),
                   mem.c_str(),
                   gpu.c_str() );
