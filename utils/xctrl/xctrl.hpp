@@ -856,6 +856,14 @@ class xCtrl
     int cmdDelete();   ///< Remove named apps, or all, from the proclist, stop and unregister them
     int cmdBoot();     ///< Start the role at boot, or not
 
+    /// Unregister the apps another role has registered on this host, as after switching MAGAOX_ROLE
+    /** Running apps are not stopped: they stay registered, with autostart off, until stopped.  When none is left, the
+     * role's template and target go too, and it no longer starts at boot.
+     *
+     * \returns 0 if all went well, else non-zero
+     */
+    int cmdClean();
+
     ///@}
 };
 
@@ -1945,6 +1953,8 @@ inline void xCtrl::usage( std::ostream &os ) const
           "                         registered to start by hand; does not stop it\n"
           "  delete NAME...|--all   remove the app from the proclist, stop and unregister it\n"
           "  boot on|off            start the role's enabled apps at boot, or not\n"
+          "  clean ROLE             unregister the apps another role has registered on this host, e.g.\n"
+          "                         after switching MAGAOX_ROLE; running ones stay until stopped\n"
           "\n"
           "Options:\n"
           "  -r, --role ROLE      the MagAO-X role, else MAGAOX_ROLE or /etc/profile.d/magaox_role.sh\n"
@@ -1997,7 +2007,7 @@ inline int xCtrl::settlePrivileges()
 {
     // who may do what, checked as the caller: editors change the proclist and what is registered, operators start
     // and stop; anyone looks
-    static const std::set<std::string> edit      = { "sync", "add", "enable", "disable", "delete", "boot" };
+    static const std::set<std::string> edit      = { "sync", "add", "enable", "disable", "delete", "boot", "clean" };
     static const std::set<std::string> operate   = { "startup", "start", "shutdown", "stop", "restart" };
     bool                               setuidRun = geteuid() == 0 && getuid() != 0;
     bool                               testing = m_dryRun || !m_sysroot.empty() || m_top != std::string( MAGAOX_path );
@@ -3552,6 +3562,16 @@ inline int xCtrl::doSync( bool summary )
                     << " running";
             }
         }
+        std::string others;
+        for( const auto &kv : roles )
+        {
+            others += kv.first != u.lrole && !kv.second.registered.empty() ? " " + kv.second.name : "";
+        }
+        if( !others.empty() )
+        {
+            say( msgLevel::info ) << "apps of another role are registered:" << others << "; sudo " << m_prog
+                                  << " clean ROLE unregisters them";
+        }
         say( msgLevel::info ) << "Current role: " << m_role << ": " << roles[u.lrole].registered.size()
                               << " app(s) registered, " << roles[u.lrole].running.size() << " running";
     }
@@ -5056,6 +5076,106 @@ inline int xCtrl::cmdBoot()
     return systemctl( { m_names[0] == "on" ? "enable" : "disable", u.target() }, true );
 }
 
+inline int xCtrl::cmdClean()
+{
+    // the roles that clean can take: every other role with apps registered on this host
+    auto        roles = hostRoles();
+    std::string self  = m_role, others;
+    for( const auto &kv : roles )
+    {
+        others += kv.first != lower( self ) && !kv.second.registered.empty() ? " " + kv.second.name : "";
+    }
+    others = others.empty() ? " none" : others;
+    if( m_names.size() != 1 )
+    {
+        say( msgLevel::error ) << "clean needs the role whose apps to unregister, e.g. " << m_prog
+                               << " clean ROLE; roles with apps registered:" << others;
+        return 1;
+    }
+    std::string role = lower( m_names[0] );
+    if( role == lower( self ) )
+    {
+        say( msgLevel::error ) << self << " is the current role: clean unregisters another role's apps; " << m_prog
+                               << " sync or " << m_prog << " delete changes this role's";
+        return 1;
+    }
+    if( !roles.count( role ) || roles[role].registered.empty() )
+    {
+        say( msgLevel::error ) << "no apps registered for role " << m_names[0]
+                               << "; roles with apps registered:" << others;
+        return 1;
+    }
+
+    // work as that role: its unit names, drop-ins and links
+    const roleApps       &r = roles[role];
+    std::set<std::string> running( r.running.begin(), r.running.end() );
+    m_role = r.name;
+    unitNames                u( m_role );
+    std::vector<std::string> removed, kept, toDisable{ "disable" };
+    for( const auto &n : r.registered )
+    {
+        ( running.count( n ) ? kept : removed ).push_back( n );
+        if( enabled( n ) )
+        {
+            toDisable.push_back( u.instance( n ) );
+        }
+    }
+    int rc = toDisable.size() > 1 ? systemctl( toDisable, true ) != 0 : 0;
+    for( const auto &n : removed )
+    {
+        rc |= removeDropIn( n ) != 0;
+    }
+
+    // nothing left: the role's template and target go, and so does its start at boot
+    if( kept.empty() )
+    {
+        if( r.boot )
+        {
+            rc |= systemctl( { "disable", u.target() }, true ) != 0;
+        }
+        for( const auto &f : { u.templ(), u.target() } )
+        {
+            std::string path = unitDir() + "/" + f;
+            if( !generatedPath( path ) )
+            {
+                continue;
+            }
+            if( m_dryRun )
+            {
+                say( msgLevel::info ) << "[dry-run] would remove " << path;
+                continue;
+            }
+            rootScope       root;
+            std::error_code ec;
+            std::filesystem::remove( path, ec );
+            std::filesystem::remove( unitDir() + "/" + u.target() + ".wants", ec ); // only if empty
+        }
+    }
+    if( !removed.empty() )
+    {
+        rc |= systemctl( { "daemon-reload" } ) != 0;
+    }
+
+    std::string list;
+    for( const auto &n : removed )
+    {
+        list += " " + n;
+    }
+    if( !removed.empty() )
+    {
+        say( msgLevel::success ) << "role " << m_role << ": unregistered" << list
+                                 << ( kept.empty() ? "; the role is removed from systemd" : "" );
+    }
+    for( const auto &n : kept )
+    {
+        say( msgLevel::warning ) << n << " of role " << m_role << " is still running, so still registered, with "
+                                 << "autostart off; stop it first (" << m_prog << " -r " << m_role << " stop " << n
+                                 << "), then " << m_prog << " clean " << m_role << " unregisters it";
+    }
+    m_role = self;
+    return rc;
+}
+
 inline int xCtrl::main( int argc, char **argv )
 {
     // also installed as xctrl
@@ -5086,7 +5206,8 @@ inline int xCtrl::main( int argc, char **argv )
                                                                      { "enable", &xCtrl::cmdEnable },
                                                                      { "disable", &xCtrl::cmdEnable },
                                                                      { "delete", &xCtrl::cmdDelete },
-                                                                     { "boot", &xCtrl::cmdBoot } };
+                                                                     { "boot", &xCtrl::cmdBoot },
+                                                                     { "clean", &xCtrl::cmdClean } };
     auto                                                   it    = verbs.find( m_verb );
     if( m_verb == "register" || m_verb == "deregister" )
     {

@@ -16,6 +16,24 @@ _xctrl_registered()
 }
 
 # the names of the apps in proclist $1, active (NAME EXEC) or disabled (#!NAME EXEC), without a - prefix
+# the roles with apps registered under sysroot $2, but role $1: as their proclist under top $3 spells them, if any
+_xctrl_roles()
+{
+    local d r w
+    local -A seen
+    for d in "$2/etc/systemd/system/magaox-"*-app@*.service.d; do
+        [[ -e $d/override.conf ]] || continue
+        d=${d##*/magaox-}; r=${d%%-app@*}
+        [[ $r == "${1,,}" || -n ${seen[$r]} ]] && continue
+        seen[$r]=1
+        for w in "$3/config/proclist_"*.txt; do
+            w=${w##*/proclist_}; w=${w%.txt}
+            [[ ${w,,} == "$r" ]] && r=$w && break
+        done
+        echo "$r"
+    done
+}
+
 _xctrl_proclist()
 {
     awk '{ l = $0; sub( /^[ \t]+/, "", l )
@@ -28,7 +46,7 @@ _xctrl()
     local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD - 1]}
     local top=/opt/MagAOX sysroot= role=$MAGAOX_ROLE verb= endopts= nargs=0 i w names
     local -A typed
-    local cmds="startup start stop shutdown restart status peek inspect sync add enable disable delete boot"
+    local cmds="startup start stop shutdown restart status peek inspect sync add enable disable delete boot clean"
     local opts="-r --role --all -v --verbose -n --lines -q --quiet --dry-run --top --sysroot -h --help --"
 
     # what is on the line before the word being completed
@@ -99,6 +117,8 @@ _xctrl()
             fi ;;
         boot)
             (( nargs == 0 )) && names="on off" ;;
+        clean)
+            (( nargs == 0 )) && names=$(_xctrl_roles "$role" "$sysroot" "$top") ;;
     esac
 
     # each app once; add takes a - prefix, after --, for an app without a watchdog

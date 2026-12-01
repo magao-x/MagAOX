@@ -387,7 +387,7 @@ Any user can run `xctrl`. It is installed setuid root, and decides from who ran 
   `logdump`).
 - **Starting and stopping** registered apps (`start`, `stop`, `startup`, `shutdown`, `restart`): operators, meaning
   root, `xsup` and members of group `magaox`. `xsup` can start a disabled (`#!`) app by hand.
-- **Changing what is registered or enabled** (`sync`, `add`, `enable`, `disable`, `delete`, `boot`): editors,
+- **Changing what is registered or enabled** (`sync`, `add`, `enable`, `disable`, `delete`, `boot`, `clean`): editors,
   meaning root (e.g. through `sudo`) or a user who may write the role's proclist. The config checkout is normally
   group `magaox-dev` writable, so its members qualify. `xsup` who is not able to write the proclist, would get
   an error running these, for example:
@@ -424,6 +424,7 @@ not make it safe against a memory-safety bug as root can still be taken back whi
 | editors                     | `disable NAME...\|--all` | Autostart off: disable the app with `#!` in the proclist. It stays registered, to start by hand. `--all` disables every app. Does not stop them. |
 | editors                     | `delete NAME...\|--all` | Remove the app's lines from the proclist, stop it and unregister it. `--all` empties the role's proclist of apps, keeping `#` comments, and unregisters every app. |
 | editors                     | `boot on\|off`         | Start the role's enabled apps at boot, or not. Off is the default.        |
+| editors                     | `clean ROLE`           | Unregister the apps another role has registered on this host, e.g. after switching `MAGAOX_ROLE`. See "Other roles on the same host". |
 
 For example, to take an app out and put it back later:
 
@@ -567,8 +568,35 @@ warning: role AOCTest starts 2 app(s) at boot, which may conflict with role AOC 
 
 ```
 warning: role AOCTest: 5 app(s) registered, 4 running
+apps of another role are registered: AOCTest; sudo xctrl clean ROLE unregisters them
 Current role: AOC: 0 app(s) registered, 0 running
 ```
+
+`xctrl clean ROLE` unregisters the apps of another role, e.g. `sudo xctrl clean CO3` on a host now running role
+`CO4`. Like `sync`, it needs `sudo` or write access to the current role's proclist. The role is matched in any case,
+and tab completion offers the roles that have apps registered. Without a role, or with one that has none, it lists
+them:
+
+```
+error: clean needs the role whose apps to unregister, e.g. xctrl clean ROLE; roles with apps registered: CO2 CO3
+```
+
+It never stops an app. A running app of that role stays registered, with its autostart turned off, until it is
+stopped (`xctrl -r CO3 stop NAME` or `xctrl -r CO3 shutdown --all`) and `clean` is run again:
+
+```
+role CO3: unregistered isCO3 maths_b
+warning: maths_a of role CO3 is still running, so still registered, with autostart off; stop it first (xctrl -r CO3 stop maths_a), then xctrl clean CO3 unregisters it
+```
+
+Once no app of the role is left, its template and target are removed too, and it no longer starts at boot:
+
+```
+role CO3: unregistered maths_a; the role is removed from systemd
+```
+
+`clean` does not touch the role's proclist or `.conf` files, so `xctrl -r CO3 sync` registers its apps again.
+It refuses the current role: `sync` and `delete` change that one.
 
 Stopping and disabling are separate: `stop`/`shutdown` never change what starts automatically, and
 `enable`/`disable` never start or stop anything. The proclist always says what starts automatically: `enable`,
@@ -590,7 +618,7 @@ in a new login shell, e.g. a new ssh session or `su - USER`, whether or not thei
 `xctrl <TAB>` lists the commands, and `xctrl start AOC<TAB>` completes, or lists, the registered apps of the role
 starting with `AOC`; likewise for every command that takes app names, also after `sudo`. `enable`, `disable` and
 `delete` also offer the apps in the proclist, `add` the apps with a `.conf` not yet in the proclist and then the
-executables, `boot` on and off, and `-r` the roles with a proclist. The role is the one xctrl would use: `-r`, else
+executables, `boot` on and off, `clean` the other roles with apps registered, and `-r` the roles with a proclist. The role is the one xctrl would use: `-r`, else
 `MAGAOX_ROLE`, else `/etc/profile.d/magaox_role.sh`. Names come from the apps' drop-ins and the proclist, never from
 systemd, so completion is instant.
 
