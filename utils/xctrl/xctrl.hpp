@@ -215,6 +215,13 @@ allowOverride parseAllowOverride( std::istream &in /**< [in] the override file *
 allowList applyOverride( const allowList     &defaults, /**< [in] the default allow list */
                          const allowOverride &local /**< [in] the site's override */ );
 
+/// Spell each directive of a list as this systemd does, matching in any case: runtimeMaxSec is RuntimeMaxSec
+/**
+ * \returns the list, with a directive systemd does not have kept as written
+ */
+allowList canonicalDirectives( const allowList         &list, /**< [in] directives, as written in an allow list */
+                               const directiveSections &sections /**< [in] the directives systemd has */ );
+
 /// Collect systemd directives from the `[systemd]` section of a configuration
 /** Each key is a systemd directive, in any case: `runtimeMaxSec = 20` and `cpuAffinity = 2` set `RuntimeMaxSec=20` and
  * `CPUAffinity=2`, spelled as this systemd's list has them.
@@ -1179,6 +1186,22 @@ inline allowOverride parseAllowOverride( std::istream &in )
         }
     }
     return o;
+}
+
+inline allowList canonicalDirectives( const allowList &list, const directiveSections &sections )
+{
+    std::map<std::string, std::string> byLower;
+    for( const auto &kv : sections )
+    {
+        byLower[lower( kv.first )] = kv.first;
+    }
+    allowList out;
+    for( const auto &d : list )
+    {
+        auto it = byLower.find( lower( d ) );
+        out.insert( it == byLower.end() ? d : it->second );
+    }
+    return out;
 }
 
 inline allowList applyOverride( const allowList &defaults, const allowOverride &local )
@@ -2292,11 +2315,15 @@ inline const allowList *xCtrl::allowedDirectives()
     }
 
     std::ifstream f( path );
-    allowList     defaults = parseAllowList( f );
+    // every entry spelled as systemd spells it, so case does not matter in either file
+    const directiveSections &sections = systemdDirectives();
+    allowList                defaults = canonicalDirectives( parseAllowList( f ), sections );
     if( hasLocal )
     {
         std::ifstream lf( local );
-        m_allowLocal = parseAllowOverride( lf );
+        m_allowLocal            = parseAllowOverride( lf );
+        m_allowLocal.allowed    = canonicalDirectives( m_allowLocal.allowed, sections );
+        m_allowLocal.disallowed = canonicalDirectives( m_allowLocal.disallowed, sections );
     }
     m_allow = applyOverride( defaults, m_allowLocal );
 

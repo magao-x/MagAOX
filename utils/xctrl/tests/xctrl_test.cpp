@@ -310,6 +310,15 @@ TEST_CASE( "xctrl applies the allow list override", "[xctrl]" )
     allowList allow = applyOverride( defaults, o );
     REQUIRE( allow == allowList{ "LimitRTPRIO", "Nice", "WatchdogSec" } );
 
+    // entries in any case are spelled as systemd spells them, before the override applies
+    directiveSections sections = parseDirectiveDump( "[Service]\nRuntimeMaxSec=SECONDS\nCPUAffinity=CPUAFFINITY\n" );
+    REQUIRE( canonicalDirectives( { "runtimemaxsec", "cpuAffinity", "FooSec" }, sections ) ==
+             allowList{ "CPUAffinity", "FooSec", "RuntimeMaxSec" } );
+    allowOverride lower;
+    lower.disallowed = canonicalDirectives( { "runtimeMaxSec" }, sections );
+    REQUIRE( applyOverride( canonicalDirectives( { "RuntimeMaxSec", "CPUAffinity" }, sections ), lower ) ==
+             allowList{ "CPUAffinity" } );
+
     // an empty override, as make install writes it, changes nothing
     std::istringstream empty( "# header\n\n[allowed]\n\n[disallowed]\n" );
     REQUIRE( applyOverride( defaults, parseAllowOverride( empty ) ) == defaults );

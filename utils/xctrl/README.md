@@ -170,7 +170,8 @@ default allow-list. Both files and their parent directory are root:root.
 | `/etc/magaox/systemd-directives.txt`        | default directives, one per line                      | replaced on every install, from `utils/xctrl/systemd-directives.txt`; DO NOT EDIT THE INSTALLED FILE. any per-system changes belong in the .local file. |
 | `/etc/magaox/systemd-directives.local.txt`  | local system override, section for `[allowed]` and `[disallowed]` | installed from `utils/xctrl/systemd-directives.local.txt` if it does not exist, otherwise not touched to prevent overwriting custom edits. |
 
-Valid directives are the defaults, plus those under `[allowed]`, minus those under `[disallowed]`. A directive in the
+Valid directives are the defaults, plus those under `[allowed]`, minus those under `[disallowed]`. Entries in both
+files are case-insensitive, like `[systemd]` keys: `runtimeMaxSec` under `[disallowed]` removes `RuntimeMaxSec`. A directive in the
 default, but under `[disallowed]` is not allowed, even if it is also in the `[allowed]` section. Directives not 
 present in the default nor `[allowed]` are by default not allowed. Edit the .local file for modifications. 
 Example format:
