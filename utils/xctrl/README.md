@@ -290,12 +290,20 @@ timeoutStopSec = 60
 | `MemoryMax` | yes | size, percent of RAM, `infinity` (`infinity`) | Hard cap: above it the kernel kills the app for lack of memory, and `OOMPolicy` applies. Guards the host against a leak. |
 | `MemoryHigh` | yes | size, percent, `infinity` (`infinity`) | Soft cap: above it the app is slowed and its memory reclaimed, not killed. |
 | `MemorySwapMax` | yes | size, `infinity` (`infinity`) | Swap the app may use; `0` keeps it out of swap, for steady latency. |
-| `OOMScoreAdjust` | no | -1000 to 1000 (0) | How likely the kernel is to kill this app when the host runs out of memory; -1000 never. |
+| `OOMScoreAdjust` | no | -1000 to 1000 (0) | How likely the kernel is to kill this app when the host runs out of memory; -1000 never. **Dangerous at -1000**: see below. |
 | `MemoryMin`, `MemoryLow` | no | size | Memory protected from being reclaimed (hard, soft). |
 | `MemoryZSwapMax` | no | size | Compressed swap the app may use. |
 | `TasksMax` | no | number, percent, `infinity` | Most threads and processes; the default is high enough for MagAO-X apps. |
 | `IOWeight` | no | 1 to 10000 (100) | Share of disk bandwidth when contended. |
 | `ManagedOOMPreference` | no | `none`, `avoid`, `omit` | Only with `systemd-oomd` running. |
+
+**`OOMScoreAdjust = -1000` can crash the host.** At -1000 the kernel's out-of-memory killer never picks the app, even
+if the app itself is what is using up the memory, e.g. through a leak. The kernel then kills other processes instead,
+such as other apps, `sshd` or the INDI server, and when nothing killable is left it panics: the computer stops
+(`Kernel panic - not syncing: Out of memory and no killable processes`) until it is rebooted. `MemoryMax` does not
+prevent this either, since the killer still can not pick the app when it reaches its cap. Use a small negative value,
+e.g. -500, to make the app less likely to be picked, never -1000; and leave `OOMScoreAdjust` out of the allow list
+unless a host needs it.
 
 ### Resource limits (ulimit)
 
