@@ -317,6 +317,13 @@ timeoutStopSec = 60
 | `Environment` | no | `NAME=value ...` | Sets variables, e.g. `CUDA_VISIBLE_DEVICES=1` to choose a GPU. A variable can change what code the app loads, e.g. `LD_PRELOAD`, so allow it per host. |
 | `UnsetEnvironment` | no | names | Removes variables the template or `/etc/magaox-<role>/environment` sets. |
 
+### Accounting
+
+| Directive | Default list | Values (systemd's default) | What it does |
+|---|---|---|---|
+| `IOAccounting` | yes | `yes`, `no` (`no`) | Counts the app's disk reads and writes, shown by `status -vv` as IO. Negligible cost. |
+| `IPAccounting` | yes | `yes`, `no` (`no`) | Counts the app's network traffic, shown by `status -vv` as NET. A small per-packet cost (a BPF program on the app's sockets). |
+
 ## Dangerous directives
 
 xctrl sets any directive in the allow list, and can then be set via an app `.conf` or `magaox.conf` 
@@ -390,7 +397,7 @@ not make it safe against a memory-safety bug as root can still be taken back whi
 
 | Who                         | Command                | What it does                                                             |
 |-----------------------------|------------------------|--------------------------------------------------------------------------|
-| anyone                      | `status [NAME...]`     | Every registered app, one line each, `name: state (pid: N)`, colored and sorted by state: running green, manually started (running with autostart off) blue, disabled (`#!`, not running) yellow, not started cyan, starting/stopping magenta, dead red. `-v` for verbose options adds a table with autostart, restarts, uptime, seconds since the last watchdog notification, watchdog timeout (WATCHDOG), the time allowed from start to `READY=1` (WATCHSTARTUP, `TimeoutStartSec`; `none` for an app with the `-` prefix), CPU % now, memory and GPU memory. `-q` for quiet hushes warnings and is a usable option with all other commands. It does not hush errors. |
+| anyone                      | `status [NAME...]`     | Every registered app, one line each, `name: state (pid: N)`, colored and sorted by state: running green, manually started (running with autostart off) blue, disabled (`#!`, not running) yellow, not started cyan, starting/stopping magenta, dead red. `-v` for verbose options adds a table with autostart, restarts, uptime, seconds since the last watchdog notification, watchdog timeout (WATCHDOG), the time allowed from start to `READY=1` (WATCHSTARTUP, `TimeoutStartSec`; `none` for an app with the `-` prefix), CPU % now, memory and GPU memory. `-vv` shows each app in detail instead, see "Status in detail" below. With names, only those apps. `-q` for quiet hushes warnings and is a usable option with all other commands. It does not hush errors. |
 | anyone                      | `peek [NAME...]`       | State and the last `logdump` lines of the apps (`-n LINES`, default 10), with the console output of an app that is not running. |
 | anyone                      | `inspect NAME`         | Follow the app's console output. `journalctl` on the .service will show similar output. |
 | xsup, group magaox          | `startup [NAME...]`    | Start the INDI server, then the apps enabled for automatic startup; with names, start those apps, the INDI server first. An editor's `startup` syncs first if the proclist or a `.conf` changed. |
@@ -468,6 +475,63 @@ restart applies them.
 
 The generated files under `/etc/systemd/system` are readable by everyone (files 0644, directories 0755, whatever the
 caller's umask), so any user can compare them.
+
+## Status in detail: `status -vv`
+
+`xctrl status -vv [NAME...]` shows each app, or only the apps named, as a block of lines instead of a table row:
+what `status -v` shows, then what its processes and cgroup say about how it runs. It takes about a quarter of a
+second longer than `-v` (a second more with NVIDIA GPUs), as rates are measured over that time. Apps that are not
+running show only the first lines and CORES.
+
+```
+maths_a: running (pid: 329)
+  AUTOSTART    enabled
+  RESTARTS     2
+  LAST         watchdog: dumped core (SIGABRT)
+  UPTIME       1234 s
+  WATCHDOG     10s, last ping 0.6 s ago
+  WATCHSTARTUP 2min
+  TASKS        12 threads in 1 process
+  CPU          3.2%
+  RTPRIO       fifo 90 (2 of 12 threads real-time)
+  THROTTLED    0 times, 0.0 s
+  PSI          cpu 0.00%, memory 0.00%, io 0.00% of the last 10 s stalled
+  INVCS        1234 involuntary context switches (5.0/s)
+  MEM          10.0 MiB
+  MEMPEAK      50.0 MiB
+  LOCKED       0.0 MiB
+  SWAP         0.0 MiB
+  MAJFLT       12 major page faults (0.0/s)
+  OOM          0 kills, 0 times at MemoryMax, 0 times at MemoryHigh
+  FDS          23 of 1024
+  GPU          GPU 0: 512 MiB, cores (SM) 34%, memory 5%
+  IO           read 1.0 MiB, write 3.0 MiB
+  NET          - (IPAccounting off)
+  CORES        2
+```
+
+| Line | Source | What it tells you |
+|---|---|---|
+| AUTOSTART, RESTARTS, UPTIME, WATCHDOG, WATCHSTARTUP, CPU, MEM | as `status -v` | See the `status` command. WATCHDOG adds the time since the last `WATCHDOG=1`. |
+| LAST | systemd `Result`, `ExecMainCode`, `ExecMainStatus` | Why the app last stopped: `watchdog`, `oom-kill`, `exit-code` and its status, `signal` and which, `timeout`, `start-limit-hit`, or `success`. |
+| TASKS | systemd `TasksCurrent`, else `/proc` | Threads and processes; a count that keeps rising is a thread leak. |
+| RTPRIO | `/proc/PID/task/*/stat` | The highest real-time priority among the app's threads, its policy, and how many threads are real-time. Confirms the app's `threadPrio` settings took effect. |
+| THROTTLED | cgroup `cpu.stat` | Times, and time, the app was held back by `CPUQuota`; `0` without a quota. |
+| PSI | cgroup `cpu.pressure`, `memory.pressure`, `io.pressure` ("some avg10") | Percent of the last 10 s some of the app's threads were stalled waiting for CPU, memory or disk. The best single sign an app is starved. |
+| INVCS | `/proc/PID/task/*/status` `nonvoluntary_ctxt_switches` | Times the app's threads were preempted, in total and per second now. Real-time threads should see few; many mean a shared core or a wrong priority. |
+| MEMPEAK | systemd `MemoryPeak`, else cgroup `memory.peak` | Highest memory use since the app started; for sizing `MemoryMax` and spotting leaks. |
+| LOCKED | `/proc/PID/status` `VmLck` | Memory locked in RAM; confirms `mlock` and `LimitMEMLOCK` took effect. |
+| SWAP | systemd `MemorySwapCurrent`, else cgroup `memory.swap.current` | Memory in swap; any swap hurts real-time latency. |
+| MAJFLT | cgroup `memory.stat` `pgmajfault`, else `/proc/PID/stat` | Major page faults, where the app waited for memory to be read back from disk, in total and per second now. Real-time loops should see none. |
+| OOM | cgroup `memory.events` | Times the kernel killed a process of the app for lack of memory, and times it reached `MemoryMax` or was throttled at `MemoryHigh`. |
+| FDS | `/proc/PID/fd`, systemd `LimitNOFILESoft` | Open files and sockets, and the limit; a count that keeps rising is a leak. Only root and `xsup` may count them: `-` for others. |
+| GPU | `nvidia-smi --query-compute-apps`, `nvidia-smi pmon` | GPU memory, which GPUs, and the app's use of their cores (SM) and memory bandwidth, if the host has NVIDIA GPUs. |
+| IO | systemd `IOReadBytes`, `IOWriteBytes` | Disk read and written, if the app has `IOAccounting = yes` in `[systemd]`; else `- (IOAccounting off)`. |
+| NET | systemd `IPIngressBytes`, `IPEgressBytes` | Network traffic, if the app has `IPAccounting = yes`; else `- (IPAccounting off)`. |
+| CORES | `coredumpctl` | Core dumps systemd-coredump keeps for the app. Reading them needs `sudo` or group `systemd-journal`, else `-`. |
+
+Everything is read from systemd, `/proc` and the cgroup files, none needs root (but FDS and CORES, above), and
+nothing is changed. `-` means a value is not known, e.g. on a host without cgroup v2 pressure files.
 
 ## Other roles on the same host
 

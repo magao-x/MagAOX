@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -24,8 +25,10 @@
 #include <string>
 #include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <sched.h>
 #include <pwd.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -346,6 +349,68 @@ class rootScope
  */
 directiveMap unitDirectives( const std::string &content /**< [in] the unit file's text */ );
 
+#ifndef XCTRL_CGROUP_ROOT
+    /// Where the cgroup v2 hierarchy is mounted; systemd's ControlGroup paths are relative to it
+    #define XCTRL_CGROUP_ROOT "/sys/fs/cgroup"
+#endif
+
+/// The whole text of a file
+/**
+ * \returns the text, "" if it can not be read
+ */
+std::string readText( const std::string &path /**< [in] the file */ );
+
+/// Numbers from `key value` lines, as a cgroup's memory.events, memory.stat and cpu.stat have them
+/**
+ * \returns key: value
+ */
+std::map<std::string, double> parseKeyed( const std::string &text /**< [in] the file's text */ );
+
+/// The "some avg10" of a cgroup's cpu.pressure, memory.pressure or io.pressure: the percentage of the last 10 s in
+/// which some of its tasks were stalled waiting for that resource
+/**
+ * \returns the percentage, -1 if the text has none
+ */
+double psiSome10( const std::string &text /**< [in] the pressure file's text */ );
+
+/// A field of /proc/PID/status, e.g. VmLck or nonvoluntary_ctxt_switches
+/**
+ * \returns its value, without the field name, "" if absent
+ */
+std::string procStatusField( const std::string &text, /**< [in] the status file's text */
+                             const std::string &key /**< [in] the field name, without its colon */ );
+
+/// The fields of /proc/PID/stat after the command name, so that field N of proc(5) is element N - 3
+/**
+ * \returns the fields, empty if the text has no command name
+ */
+std::vector<std::string> procStatFields( const std::string &text /**< [in] the stat file's text */ );
+
+/// One GPU's use by one process, from `nvidia-smi pmon`
+/**
+ * \ingroup xctrl
+ */
+struct gpuUse
+{
+    std::set<int> gpus;     ///< the GPU indices
+    double        sm{ 0 };  ///< streaming multiprocessor (GPU core) use, %
+    double        mem{ 0 }; ///< GPU memory bandwidth use, %
+};
+
+/// Per-process GPU use from `nvidia-smi pmon -c 1 -s u` output, whose `#` header names the columns
+/**
+ * \returns pid: its GPU use
+ */
+std::map<long, gpuUse> parsePmon( const std::string &text /**< [in] the output */ );
+
+/// Why a service last stopped, from systemd's Result, ExecMainCode and ExecMainStatus
+/**
+ * \returns e.g. "watchdog: dumped core (SIGABRT)", "exit-code: exited with status 1", "-" if never run
+ */
+std::string lastStop( const std::string &result, /**< [in] Result */
+                      const std::string &code,   /**< [in] ExecMainCode: 1 exited, 2 killed, 3 dumped core */
+                      const std::string &status /**< [in] ExecMainStatus: the exit status or signal number */ );
+
 bool sameContent( const std::string &path, /**< [in] the file */
                   const std::string &content /**< [in] the expected contents */ );
 
@@ -432,7 +497,7 @@ class xCtrl
     std::string m_sysroot;            ///< prefix for /etc files, for testing; systemctl then only enables and disables
     bool        m_dryRun{ false };    ///< print commands and changes instead of making them
     bool        m_all{ false };       ///< --all was given
-    bool        m_verbose{ false };   ///< status shows a table with systemd and resource details
+    int         m_verbose{ 0 };       ///< status detail: 1 (-v) a table, 2 (-vv) every app in detail
     int         m_lines{ -1 };        ///< log lines for peek and inspect, -1 for their defaults
     std::string m_prog{ "xctrl" };    ///< the name we were run as
     bool        m_color{ false };     ///< color the output, when it is a terminal and NO_COLOR is not set
@@ -706,6 +771,57 @@ class xCtrl
     void warnOutdatedRunning(
         const std::vector<std::string>                            &names, /**< [in] the apps to check */
         std::map<std::string, std::map<std::string, std::string>> &props /**< [in] systemctl show of the apps */ );
+
+    /// One look at an app's processes and cgroup, for status -vv
+    struct appSample
+    {
+        int                           procs{ 0 };      ///< processes in the app
+        int                           threads{ 0 };    ///< their threads
+        int                           rtThreads{ 0 };  ///< threads with a real-time policy
+        int                           rtPrio{ -1 };    ///< the highest real-time priority among them
+        std::string                   rtPolicy;        ///< its policy, fifo or rr
+        double                        invcs{ -1 };     ///< involuntary context switches of all threads
+        double                        majflt{ -1 };    ///< major page faults, of the cgroup or the processes
+        double                        lockedKiB{ -1 }; ///< locked memory (VmLck), KiB
+        int                           fds{ -1 };       ///< open files, -1 if they can not be counted
+        std::map<std::string, double> events;          ///< the cgroup's memory.events
+        std::map<std::string, double> cpuStat;         ///< the cgroup's cpu.stat
+        double                        psiCpu{ -1 }, psiMem{ -1 }, psiIo{ -1 }; ///< stalled % of the last 10 s
+        double                        peak{ -1 };                              ///< the cgroup's memory.peak, bytes
+        double                        swap{ -1 }; ///< the cgroup's memory.swap.current, bytes
+    };
+
+    /// Look at an app's processes, from its cgroup (else its main process), and the cgroup's statistics
+    /**
+     * \returns what was found; a value that could not be read stays -1
+     */
+    appSample sampleApp( const std::string &cgroup, /**< [in] its ControlGroup, as systemd shows it */
+                         const std::string &mainPid /**< [in] its MainPID */ ) const;
+
+    /// The -vv lines of one app, below its name and state: what status -v shows, then its processes and cgroup
+    /**
+     * \returns the lines, each indented, with a label and a value; "-" where a value is not known
+     */
+    std::string statusDetail( const std::string                  &name,       /**< [in] the app */
+                              std::map<std::string, std::string> &p,          /**< [in] its systemd properties */
+                              const appSample                    &before,     /**< [in] a look before the CPU sample */
+                              const appSample                    &after,      /**< [in] a look after it */
+                              double                              usec,       /**< [in] microseconds between them */
+                              bool                                registered, /**< [in] it is registered */
+                              const std::string                  &up,     /**< [in] uptime, seconds, as -v shows it */
+                              const std::string                  &ping,   /**< [in] since the last watchdog ping */
+                              const std::string                  &wd,     /**< [in] the watchdog, as -v shows it */
+                              const std::string                  &ws,     /**< [in] the start timeout */
+                              const std::string                  &cpu,    /**< [in] CPU %, as -v shows it */
+                              const std::string                  &mem,    /**< [in] memory, MiB, as -v shows it */
+                              std::map<std::string, double>      &gpuMiB, /**< [in] GPU memory of each app, MiB */
+                              std::map<std::string, gpuUse>      &gpuOf /**< [in] GPU use of each app */ );
+
+    /// The core dumps systemd-coredump keeps for an app's unit, from coredumpctl
+    /**
+     * \returns their number, or "-" with why if they can not be counted
+     */
+    std::string coreDumps( const std::string &unit /**< [in] the app's unit */ );
 
     /** \name Commands
      * @{
@@ -1473,6 +1589,121 @@ inline directiveMap unitDirectives( const std::string &content )
     return dirs;
 }
 
+inline std::string readText( const std::string &path )
+{
+    std::ifstream      f( path );
+    std::ostringstream text;
+    text << f.rdbuf();
+    return f ? text.str() : "";
+}
+
+inline std::map<std::string, double> parseKeyed( const std::string &text )
+{
+    std::map<std::string, double> m;
+    std::istringstream            in( text );
+    std::string                   key;
+    double                        v;
+    while( in >> key >> v )
+    {
+        m[key] = v;
+    }
+    return m;
+}
+
+inline double psiSome10( const std::string &text )
+{
+    size_t b = text.find( "some " ), a = text.find( "avg10=", b );
+    return b == std::string::npos || a == std::string::npos ? -1 : strtod( text.c_str() + a + 6, nullptr );
+}
+
+inline std::string procStatusField( const std::string &text, const std::string &key )
+{
+    std::istringstream in( text );
+    for( std::string l; std::getline( in, l ); )
+    {
+        if( l.compare( 0, key.size() + 1, key + ":" ) == 0 )
+        {
+            return trim( l.substr( key.size() + 1 ) );
+        }
+    }
+    return "";
+}
+
+inline std::vector<std::string> procStatFields( const std::string &text )
+{
+    // the command name, in parentheses, may hold spaces and parentheses: the fields start after the last ')'
+    std::vector<std::string> f;
+    size_t                   c = text.rfind( ')' );
+    if( c == std::string::npos )
+    {
+        return f;
+    }
+    std::istringstream in( text.substr( c + 1 ) );
+    for( std::string t; in >> t; )
+    {
+        f.push_back( t );
+    }
+    return f;
+}
+
+inline std::map<long, gpuUse> parsePmon( const std::string &text )
+{
+    std::map<long, gpuUse>        use;
+    std::map<std::string, size_t> col; // column name: index, from the first header line
+    std::istringstream            in( text );
+    for( std::string l; std::getline( in, l ); )
+    {
+        std::istringstream       ls( l[0] == '#' ? l.substr( 1 ) : l );
+        std::vector<std::string> t;
+        for( std::string w; ls >> w; )
+        {
+            t.push_back( w );
+        }
+        if( l[0] == '#' )
+        {
+            if( col.empty() )
+            {
+                for( size_t i = 0; i < t.size(); ++i )
+                {
+                    col[t[i]] = i;
+                }
+            }
+            continue;
+        }
+        if( !col.count( "pid" ) || !col.count( "gpu" ) || t.size() <= col["pid"] || t[col["pid"]] == "-" )
+        {
+            continue;
+        }
+        // "-" where a process uses none
+        auto val = [&]( const char *c ) { return col.count( c ) && col[c] < t.size() ? atof( t[col[c]].c_str() ) : 0; };
+        gpuUse &g = use[atol( t[col["pid"]].c_str() )];
+        g.gpus.insert( atoi( t[col["gpu"]].c_str() ) );
+        g.sm += val( "sm" );
+        g.mem += val( "mem" );
+    }
+    return use;
+}
+
+inline std::string lastStop( const std::string &result, const std::string &code, const std::string &status )
+{
+    int         c = atoi( code.c_str() ), st = atoi( status.c_str() );
+    std::string sig;
+    if( c == 2 || c == 3 )
+    {
+        const char *abbrev = sigabbrev_np( st );
+        sig                = abbrev ? std::string( "SIG" ) + abbrev : "signal " + status;
+    }
+    std::string how = c == 1   ? "exited with status " + status
+                      : c == 2 ? "killed by " + sig
+                      : c == 3 ? "dumped core (" + sig + ")"
+                               : "";
+    if( result.empty() && how.empty() )
+    {
+        return "-";
+    }
+    return result + ( how.empty() ? "" : ": " + how );
+}
+
 inline bool sameContent( const std::string &path, const std::string &content )
 {
     std::ifstream f( path );
@@ -1718,7 +1949,9 @@ inline void xCtrl::usage( std::ostream &os ) const
           "Options:\n"
           "  -r, --role ROLE      the MagAO-X role, else MAGAOX_ROLE or /etc/profile.d/magaox_role.sh\n"
           "  --all                all apps\n"
-          "  -v, --verbose        status shows a table with more details\n"
+          "  -v, --verbose        status shows a table with more details; -vv, each app in detail: why it\n"
+          "                       last stopped, threads, real-time priority, stalls, page faults, out-of-memory\n"
+          "                       kills, locked and peak memory, open files, core dumps, GPU, disk and network\n"
           "  -q, --quiet          show no warnings, only the normal output and errors; they are still logged\n"
           "  --                   end of options, so a name may start with -\n"
           "  -n, --lines N        log lines for peek and inspect\n"
@@ -1928,7 +2161,7 @@ inline int xCtrl::parseArgs( int argc, char **argv )
         }
         else if( a == "-v" || a == "--verbose" )
         {
-            m_verbose = true;
+            ++m_verbose;
         }
         else if( a == "-q" || a == "--quiet" )
         {
@@ -1937,7 +2170,7 @@ inline int xCtrl::parseArgs( int argc, char **argv )
         else if( a.size() > 2 && a[1] != '-' && a.find_first_not_of( "vq", 1 ) == std::string::npos )
         {
             // single-letter flags together, e.g. -vq
-            m_verbose = m_verbose || a.find( 'v' ) != std::string::npos;
+            m_verbose += static_cast<int>( std::count( a.begin(), a.end(), 'v' ) );
             if( a.find( 'q' ) != std::string::npos )
             {
                 xlog().quiet( true );
@@ -3846,7 +4079,9 @@ xCtrl::showProps( const std::vector<std::string> &names )
         "--no-pager",
         "-p",
         "Id,ActiveState,SubState,MainPID,NRestarts,Result,WatchdogUSec,TimeoutStartUSec,WatchdogTimestampMonotonic,"
-        "ExecMainStartTimestampMonotonic,CPUUsageNSec,MemoryCurrent,ControlGroup,NeedDaemonReload" };
+        "ExecMainStartTimestampMonotonic,CPUUsageNSec,MemoryCurrent,ControlGroup,NeedDaemonReload,ExecMainCode,"
+        "ExecMainStatus,TasksCurrent,MemoryPeak,MemorySwapCurrent,LimitNOFILESoft,IOAccounting,IOReadBytes,"
+        "IOWriteBytes,IPAccounting,IPIngressBytes,IPEgressBytes" };
     for( const auto &n : names )
     {
         argv.push_back( u.instance( n ) );
@@ -3880,6 +4115,275 @@ xCtrl::showProps( const std::vector<std::string> &names )
     }
     flush();
     return props;
+}
+
+inline xCtrl::appSample xCtrl::sampleApp( const std::string &cgroup, const std::string &mainPid ) const
+{
+    appSample         s;
+    std::string       cg = cgroup.empty() ? "" : std::string( XCTRL_CGROUP_ROOT ) + cgroup;
+    std::vector<long> pids;
+    if( !cg.empty() )
+    {
+        std::istringstream procs( readText( cg + "/cgroup.procs" ) );
+        for( long pid; procs >> pid; )
+        {
+            pids.push_back( pid );
+        }
+        auto stat        = parseKeyed( readText( cg + "/memory.stat" ) );
+        s.majflt         = stat.count( "pgmajfault" ) ? stat["pgmajfault"] : -1;
+        s.events         = parseKeyed( readText( cg + "/memory.events" ) );
+        s.cpuStat        = parseKeyed( readText( cg + "/cpu.stat" ) );
+        s.psiCpu         = psiSome10( readText( cg + "/cpu.pressure" ) );
+        s.psiMem         = psiSome10( readText( cg + "/memory.pressure" ) );
+        s.psiIo          = psiSome10( readText( cg + "/io.pressure" ) );
+        std::string peak = readText( cg + "/memory.peak" ), swap = readText( cg + "/memory.swap.current" );
+        s.peak = peak.empty() ? -1 : atof( peak.c_str() );
+        s.swap = swap.empty() ? -1 : atof( swap.c_str() );
+    }
+    if( pids.empty() && atol( mainPid.c_str() ) > 0 )
+    {
+        pids.push_back( atol( mainPid.c_str() ) );
+    }
+
+    bool fdsOk = !pids.empty(), cgFaults = s.majflt >= 0;
+    for( long pid : pids )
+    {
+        std::string dir    = "/proc/" + std::to_string( pid );
+        std::string status = readText( dir + "/status" );
+        if( status.empty() )
+        {
+            continue; // gone
+        }
+        ++s.procs;
+        std::string lck = procStatusField( status, "VmLck" );
+        s.lockedKiB     = std::max( s.lockedKiB, 0.0 ) + atof( lck.c_str() );
+        if( !cgFaults )
+        {
+            auto f = procStatFields( readText( dir + "/stat" ) );
+            if( f.size() > 9 )
+            {
+                s.majflt = std::max( s.majflt, 0.0 ) + atof( f[9].c_str() ); // field 12, majflt
+            }
+        }
+
+        // open files: only root, or the process's own user, may list them
+        DIR *fd = opendir( ( dir + "/fd" ).c_str() );
+        if( fd )
+        {
+            int n = 0;
+            for( struct dirent *e; ( e = readdir( fd ) ); )
+            {
+                n += e->d_name[0] != '.';
+            }
+            closedir( fd );
+            s.fds = std::max( s.fds, 0 ) + n;
+        }
+        else
+        {
+            fdsOk = false;
+        }
+
+        // each thread: its scheduling, and how often it was preempted
+        DIR *task = opendir( ( dir + "/task" ).c_str() );
+        for( struct dirent *e; task && ( e = readdir( task ) ); )
+        {
+            if( e->d_name[0] == '.' )
+            {
+                continue;
+            }
+            std::string t = dir + "/task/" + e->d_name;
+            ++s.threads;
+            std::string ics = procStatusField( readText( t + "/status" ), "nonvoluntary_ctxt_switches" );
+            if( !ics.empty() )
+            {
+                s.invcs = std::max( s.invcs, 0.0 ) + atof( ics.c_str() );
+            }
+            auto f = procStatFields( readText( t + "/stat" ) );
+            if( f.size() > 38 )
+            {
+                int prio = atoi( f[37].c_str() ), policy = atoi( f[38].c_str() ); // fields 40, rt_priority; 41, policy
+                if( policy == SCHED_FIFO || policy == SCHED_RR )
+                {
+                    ++s.rtThreads;
+                    if( prio > s.rtPrio )
+                    {
+                        s.rtPrio   = prio;
+                        s.rtPolicy = policy == SCHED_FIFO ? "fifo" : "rr";
+                    }
+                }
+            }
+        }
+        if( task )
+        {
+            closedir( task );
+        }
+    }
+    s.fds = fdsOk ? s.fds : -1;
+    return s;
+}
+
+inline std::string xCtrl::statusDetail( const std::string                  &name,
+                                        std::map<std::string, std::string> &p,
+                                        const appSample                    &before,
+                                        const appSample                    &after,
+                                        double                              usec,
+                                        bool                                registered,
+                                        const std::string                  &up,
+                                        const std::string                  &ping,
+                                        const std::string                  &wd,
+                                        const std::string                  &ws,
+                                        const std::string                  &cpu,
+                                        const std::string                  &mem,
+                                        std::map<std::string, double>      &gpuMiB,
+                                        std::map<std::string, gpuUse>      &gpuOf )
+{
+    std::ostringstream o;
+    auto               line = [&]( const char *label, const std::string &value )
+    { o << "  " << std::left << std::setw( 13 ) << label << value << "\n"; };
+    auto fmt = []( const char *f, double v )
+    {
+        char b[64];
+        snprintf( b, sizeof( b ), f, v );
+        return std::string( b );
+    };
+    // a number systemd shows, -1 if unset ("[not set]", or the largest 64-bit value)
+    auto num = [&]( const char *key ) -> double
+    {
+        static const std::string unset = std::to_string( std::numeric_limits<uint64_t>::max() );
+        return p.count( key ) && !p[key].empty() && isdigit( (unsigned char)p[key][0] ) && p[key] != unset
+                   ? strtod( p[key].c_str(), nullptr )
+                   : -1;
+    };
+    auto mib  = [&]( double bytes ) { return bytes < 0 ? std::string( "-" ) : fmt( "%.1f MiB", bytes / 1048576 ); };
+    auto rate = [&]( double a, double b )
+    { return a < 0 || b < 0 || usec <= 0 ? std::string( "" ) : fmt( " (%.1f/s)", ( b - a ) / usec * 1e6 ); };
+    unitNames u( m_role );
+    bool      running = after.procs > 0;
+
+    line( "AUTOSTART", !registered ? "-" : ( enabled( name ) ? "enabled" : "disabled" ) );
+    line( "RESTARTS", p.count( "NRestarts" ) ? p["NRestarts"] : "-" );
+    line( "LAST", lastStop( p["Result"], p["ExecMainCode"], p["ExecMainStatus"] ) );
+    line( "UPTIME", up == "-" ? up : up + " s" );
+    line( "WATCHDOG", wd + ( ping == "-" ? "" : ", last ping " + ping + " s ago" ) );
+    line( "WATCHSTARTUP", ws );
+    if( running )
+    {
+        double tasks = num( "TasksCurrent" );
+        double n     = tasks >= 0 ? tasks : after.threads;
+        line( "TASKS",
+              fmt( "%.0f thread", n ) + ( n == 1 ? "" : "s" ) + " in " + std::to_string( after.procs ) + " process" +
+                  ( after.procs == 1 ? "" : "es" ) );
+        line( "CPU", cpu == "-" ? cpu : cpu + "%" );
+        line( "RTPRIO",
+              after.rtThreads == 0
+                  ? "none: no real-time threads"
+                  : after.rtPolicy + " " + std::to_string( after.rtPrio ) + " (" + std::to_string( after.rtThreads ) +
+                        " of " + std::to_string( after.threads ) + " threads real-time)" );
+        auto cs = after.cpuStat;
+        line( "THROTTLED",
+              cs.count( "nr_throttled" )
+                  ? fmt( "%.0f times", cs["nr_throttled"] ) + fmt( ", %.1f s", cs["throttled_usec"] / 1e6 )
+                  : "-" );
+        auto pct = [&]( double v ) { return v < 0 ? std::string( "-" ) : fmt( "%.2f%%", v ); };
+        line( "PSI",
+              after.psiCpu < 0 && after.psiMem < 0 && after.psiIo < 0
+                  ? "-"
+                  : "cpu " + pct( after.psiCpu ) + ", memory " + pct( after.psiMem ) + ", io " + pct( after.psiIo ) +
+                        " of the last 10 s stalled" );
+        line( "INVCS",
+              after.invcs < 0
+                  ? "-"
+                  : fmt( "%.0f involuntary context switches", after.invcs ) + rate( before.invcs, after.invcs ) );
+        line( "MEM", mem == "-" ? mem : mem + " MiB" );
+        line( "MEMPEAK", mib( num( "MemoryPeak" ) >= 0 ? num( "MemoryPeak" ) : after.peak ) );
+        line( "LOCKED", after.lockedKiB < 0 ? "-" : mib( after.lockedKiB * 1024 ) );
+        line( "SWAP", mib( num( "MemorySwapCurrent" ) >= 0 ? num( "MemorySwapCurrent" ) : after.swap ) );
+        line( "MAJFLT",
+              after.majflt < 0 ? "-"
+                               : fmt( "%.0f major page faults", after.majflt ) + rate( before.majflt, after.majflt ) );
+        auto ev = after.events;
+        line( "OOM",
+              ev.count( "oom_kill" )
+                  ? fmt( "%.0f kills", ev["oom_kill"] ) + fmt( ", %.0f times at MemoryMax", ev["max"] ) +
+                        fmt( ", %.0f times at MemoryHigh", ev["high"] )
+                  : "-" );
+        line( "FDS",
+              after.fds < 0 ? "- (only root or xsup may count them)"
+                            : std::to_string( after.fds ) +
+                                  ( num( "LimitNOFILESoft" ) > 0 ? fmt( " of %.0f", num( "LimitNOFILESoft" ) ) : "" ) );
+        std::string g = "-";
+        if( gpuMiB.count( name ) || gpuOf.count( name ) )
+        {
+            std::string ids;
+            for( int i : gpuOf[name].gpus )
+            {
+                ids += ( ids.empty() ? "" : "," ) + std::to_string( i );
+            }
+            g = ( ids.empty() ? "" : "GPU " + ids + ": " ) + fmt( "%.0f MiB", gpuMiB[name] ) +
+                ( gpuOf.count( name )
+                      ? fmt( ", cores (SM) %.0f%%", gpuOf[name].sm ) + fmt( ", memory %.0f%%", gpuOf[name].mem )
+                      : "" );
+        }
+        line( "GPU", g );
+        line( "IO",
+              p["IOAccounting"] != "yes"
+                  ? "- (IOAccounting off)"
+                  : "read " + mib( num( "IOReadBytes" ) ) + ", write " + mib( num( "IOWriteBytes" ) ) );
+        line( "NET",
+              p["IPAccounting"] != "yes"
+                  ? "- (IPAccounting off)"
+                  : "in " + mib( num( "IPIngressBytes" ) ) + ", out " + mib( num( "IPEgressBytes" ) ) );
+    }
+    line( "CORES", registered ? coreDumps( u.instance( name ) ) : "-" );
+    return o.str();
+}
+
+inline std::string xCtrl::coreDumps( const std::string &unit )
+{
+    static const char *ctl = []() -> const char *
+    {
+        for( const char *p : { "/usr/bin/coredumpctl", "/bin/coredumpctl" } )
+        {
+            if( access( p, X_OK ) == 0 )
+            {
+                return p;
+            }
+        }
+        return nullptr;
+    }();
+    if( !ctl )
+    {
+        return "- (no coredumpctl)";
+    }
+
+    // the system's core dumps are in the journal: root, or group systemd-journal, may read it
+    static const bool journal = []()
+    {
+        if( getuid() == 0 )
+        {
+            return true;
+        }
+        struct group      *g = getgrnam( "systemd-journal" );
+        int                n = getgroups( 0, nullptr );
+        std::vector<gid_t> gs( n > 0 ? n : 0 );
+        n = getgroups( gs.size(), gs.data() );
+        return g && ( getgid() == g->gr_gid || std::find( gs.begin(), gs.begin() + std::max( n, 0 ), g->gr_gid ) !=
+                                                   gs.begin() + std::max( n, 0 ) );
+    }();
+    if( !journal )
+    {
+        return "- (needs sudo or group systemd-journal)";
+    }
+
+    std::string out;
+    runCommand( { ctl, "list", "--no-legend", "--no-pager", "-q", "COREDUMP_UNIT=" + unit }, &out, true );
+    int                n = 0;
+    std::istringstream in( out );
+    for( std::string l; std::getline( in, l ); )
+    {
+        n += !trim( l ).empty();
+    }
+    return std::to_string( n );
 }
 
 inline int xCtrl::cmdStatus()
@@ -3991,8 +4495,16 @@ inline int xCtrl::cmdStatus()
     };
 
     // CPU use now, from two samples of each app's CPU time a quarter second apart
-    std::map<std::string, double> cpuPct;
-    double                        t0 = monoUsec();
+    std::map<std::string, double>    cpuPct;
+    std::map<std::string, appSample> s0, s1; // -vv: each app before and after, for rates
+    if( m_verbose > 1 )
+    {
+        for( const auto &n : names )
+        {
+            s0[n] = sampleApp( props[n]["ControlGroup"], pidOf( n ) );
+        }
+    }
+    double t0 = monoUsec();
     if( !props.empty() )
     {
         usleep( 250000 );
@@ -4008,6 +4520,13 @@ inline int xCtrl::cmdStatus()
         }
     }
     double now = monoUsec();
+    if( m_verbose > 1 )
+    {
+        for( const auto &n : names )
+        {
+            s1[n] = sampleApp( props[n]["ControlGroup"], pidOf( n ) );
+        }
+    }
 
     // GPU memory, if this host has NVIDIA GPUs, summed over each app's processes
     std::map<std::string, double> gpuMiB;
@@ -4040,7 +4559,7 @@ inline int xCtrl::cmdStatus()
         {
             // all the app's processes, from its cgroup, else just its main process
             std::set<long> pids;
-            std::ifstream  procs( "/sys/fs/cgroup" + props[n]["ControlGroup"] + "/cgroup.procs" );
+            std::ifstream  procs( XCTRL_CGROUP_ROOT + props[n]["ControlGroup"] + "/cgroup.procs" );
             long           pid;
             while( !props[n]["ControlGroup"].empty() && procs >> pid )
             {
@@ -4055,6 +4574,37 @@ inline int xCtrl::cmdStatus()
                 if( byPid.count( q ) )
                 {
                     gpuMiB[n] += byPid[q];
+                }
+            }
+        }
+    }
+
+    // -vv: GPU core use of each app's processes, from nvidia-smi pmon, which takes about a second
+    std::map<std::string, gpuUse> gpuOf;
+    std::string                   pmon;
+    if( m_verbose > 1 && haveSmi && !cpuPct.empty() &&
+        runCommand( { "nvidia-smi", "pmon", "-c", "1", "-s", "u" }, &pmon, true ) == 0 )
+    {
+        auto byPid = parsePmon( pmon );
+        for( const auto &n : names )
+        {
+            std::istringstream procs( readText( XCTRL_CGROUP_ROOT + props[n]["ControlGroup"] + "/cgroup.procs" ) );
+            std::set<long>     pids;
+            for( long q; procs >> q; )
+            {
+                pids.insert( q );
+            }
+            if( pids.empty() && !pidOf( n ).empty() )
+            {
+                pids.insert( atol( pidOf( n ).c_str() ) );
+            }
+            for( long q : pids )
+            {
+                if( byPid.count( q ) )
+                {
+                    gpuOf[n].gpus.insert( byPid[q].gpus.begin(), byPid[q].gpus.end() );
+                    gpuOf[n].sm += byPid[q].sm;
+                    gpuOf[n].mem += byPid[q].mem;
                 }
             }
         }
@@ -4088,7 +4638,10 @@ inline int xCtrl::cmdStatus()
               "CPU%",
               "MEM(MiB)",
               "GPU(MiB)" );
-    std::cout << buf;
+    if( m_verbose == 1 )
+    {
+        std::cout << buf;
+    }
     for( const auto &r : rows )
     {
         auto       &p   = props[r.name];
@@ -4155,6 +4708,26 @@ inline int xCtrl::cmdStatus()
                 snprintf( v, sizeof( v ), "%.0f", gpuMiB[r.name] );
                 gpu = v;
             }
+        }
+        if( m_verbose > 1 )
+        {
+            std::cout << ( m_color ? r.st.color : "" ) << r.name << ": " << r.st.label
+                      << ( pid.empty() ? "" : " (pid: " + pid + ")" ) << reset << "\n"
+                      << statusDetail( r.name,
+                                       p,
+                                       s0[r.name],
+                                       s1[r.name],
+                                       now - t0,
+                                       regs.count( r.name ) > 0,
+                                       up,
+                                       ping,
+                                       wd,
+                                       ws,
+                                       cpu,
+                                       mem,
+                                       gpuMiB,
+                                       gpuOf );
+            continue;
         }
         snprintf( buf,
                   sizeof( buf ),

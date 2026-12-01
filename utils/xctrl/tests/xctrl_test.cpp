@@ -523,6 +523,54 @@ TEST_CASE( "xctrl reads the directives of a drop-in", "[xctrl]" )
     REQUIRE( d["MemoryMax"] == "1G" );
 }
 
+/// The cgroup, /proc and nvidia-smi formats status -vv reads, and why a service last stopped.
+/**
+ * \ingroup xctrl_unit_test
+ */
+TEST_CASE( "xctrl reads process and cgroup statistics", "[xctrl]" )
+{
+    auto ev = parseKeyed( "low 0\nhigh 3\nmax 2\noom 1\noom_kill 1\noom_group_kill 0\n" );
+    REQUIRE( ev["oom_kill"] == 1 );
+    REQUIRE( ev["max"] == 2 );
+    REQUIRE( ev["high"] == 3 );
+
+    REQUIRE( psiSome10( "some avg10=1.25 avg60=0.50 avg300=0.10 total=12345\nfull avg10=0.75 avg60=0.00 "
+                        "avg300=0.00 total=99\n" ) == Approx( 1.25 ) );
+    REQUIRE( psiSome10( "" ) == -1 );
+
+    std::string status = "Name:\tcamCtrl\nVmLck:\t  2048 kB\nThreads:\t7\nvoluntary_ctxt_switches:\t10\n"
+                         "nonvoluntary_ctxt_switches:\t42\n";
+    REQUIRE( procStatusField( status, "VmLck" ) == "2048 kB" );
+    REQUIRE( procStatusField( status, "nonvoluntary_ctxt_switches" ) == "42" );
+    REQUIRE( procStatusField( status, "voluntary_ctxt_switches" ) == "10" );
+    REQUIRE( procStatusField( status, "VmSwap" ).empty() );
+
+    // proc(5) fields: 12 majflt, 40 rt_priority, 41 policy (1, SCHED_FIFO); the name may hold spaces and parens
+    std::string stat = "1234 (cam (x) 1) S 1 1234 1234 0 -1 4194560 100 0 7 0 5 6 0 0 -51 0 7 0 100 1000 200 "
+                       "18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 3 50 1 0 0 0\n";
+    auto        f    = procStatFields( stat );
+    REQUIRE( f[0] == "S" );   // field 3
+    REQUIRE( f[9] == "7" );   // field 12
+    REQUIRE( f[37] == "50" ); // field 40
+    REQUIRE( f[38] == "1" );  // field 41
+
+    auto use = parsePmon( "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command\n"
+                          "# Idx           #    C/G      %      %      %      %      %      %    name\n"
+                          "    0       4242     C     34      5      -      -      -      -    camCtrl\n"
+                          "    1       4242     C      6      1      -      -      -      -    camCtrl\n"
+                          "    0          -     -      -      -      -      -      -      -    -\n" );
+    REQUIRE( use.size() == 1 );
+    REQUIRE( use[4242].sm == 40 );
+    REQUIRE( use[4242].mem == 6 );
+    REQUIRE( use[4242].gpus == std::set<int>{ 0, 1 } );
+
+    REQUIRE( lastStop( "watchdog", "3", "6" ) == "watchdog: dumped core (SIGABRT)" );
+    REQUIRE( lastStop( "exit-code", "1", "1" ) == "exit-code: exited with status 1" );
+    REQUIRE( lastStop( "signal", "2", "9" ) == "signal: killed by SIGKILL" );
+    REQUIRE( lastStop( "success", "0", "0" ) == "success" );
+    REQUIRE( lastStop( "", "0", "0" ) == "-" );
+}
+
 /// Files are only rewritten when their contents change.
 /**
  * \ingroup xctrl_unit_test

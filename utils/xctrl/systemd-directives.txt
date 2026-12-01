@@ -49,3 +49,8 @@ LimitMEMLOCK
 LimitRTPRIO
 LimitRTTIME
 LimitSTACK
+
+# Accounting for xctrl status -vv: IOAccounting=yes counts the app's disk reads and writes (IO), IPAccounting=yes its
+# network traffic (NET).  Off by default; IP accounting adds a small per-packet cost.
+IOAccounting
+IPAccounting
