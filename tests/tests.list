@@ -170,6 +170,7 @@
 ../apps/timeSeriesSimulator/tests/timeSeriesSimulator_test
 ../apps/trippLitePDU/tests/trippLitePDU_sim_test
 ../apps/trippLitePDU/tests/trippLitePDU_test
+../apps/upsMonitor/tests/upsMonitor_test
 ../apps/ttmModulator/tests/ttmModulator_test
 ../apps/usbtempMon/tests/usbtempMon_test
 ../apps/userGainCtrl/tests/userGainCtrl_test
