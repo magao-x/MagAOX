@@ -56,6 +56,4 @@ IOAccounting
 IPAccounting
 MemoryAccounting
 TasksAccounting
-IOPressureWatch
-IOPressureThresholdSec
 
