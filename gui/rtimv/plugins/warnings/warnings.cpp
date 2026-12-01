@@ -1,8 +1,5 @@
 /** \file warnings.cpp
- * \brief Defines the warnings rtimv overlay plugin.
- *
- * \author Jared R. Males (jaredmales@gmail.com)
- *
+ * \brief Display warning severity from the rtimv dictionary.
  */
 
 #include "warnings.hpp"

@@ -1,3 +1,6 @@
+/** \file dmStatus.cpp
+ * \brief Draw deformable mirror status in the rtimv overlay.
+ */
 
 #include "dmStatus.hpp"
 
@@ -26,7 +29,7 @@ int dmStatus::attachOverlay( rtimvOverlayAccess & roa,
       pluginLogVerbose("not configured");
       m_enableable = false;
       disableOverlay();
-      return 1; //Tell rtimv to unload me since not configured.
+      return 1; // Skip the overlay when no device is configured.
    }
 
    m_enableable = true;
@@ -40,7 +43,7 @@ int dmStatus::attachOverlay( rtimvOverlayAccess & roa,
    
    if(m_roa.m_dictionary != nullptr)
    {
-      //Register these
+      // Register the humidity element for dictionary updates.
       (*m_roa.m_dictionary)[m_rhDeviceName + ".humidity.current"].setBlob(nullptr, 0);
    }
 

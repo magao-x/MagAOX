@@ -143,7 +143,7 @@ int acquisition::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurato
              m_roa.m_mainWindowObject,
              SLOT( addStretchCircle( StretchCircle * ) ) );
 
-    {
+    { //mutex scope
         std::lock_guard<std::mutex> guard( m_starCircleMutex );
 
         m_starCircles.resize( c_maxTrackedStars, nullptr );
