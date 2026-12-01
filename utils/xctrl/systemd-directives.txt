@@ -39,7 +39,7 @@ CPUSchedulingPriority
 MemoryMax
 MemoryHigh
 MemorySwapMax
-OOMScoreAdjust
+# OOMScoreAdjust
 
 # Resource limits of the app's processes (ulimit): LimitCORE=infinity for full core dumps, LimitMEMLOCK=infinity
 # for locked memory, LimitRTPRIO for real-time threads without root
@@ -54,3 +54,8 @@ LimitSTACK
 # network traffic (NET).  Off by default; IP accounting adds a small per-packet cost.
 IOAccounting
 IPAccounting
+MemoryAccounting
+TasksAccounting
+IOPressureWatch
+IOPressureThresholdSec
+
