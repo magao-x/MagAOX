@@ -14,40 +14,37 @@ dmStatus::~dmStatus()
 {
 }
 
-int dmStatus::attachOverlay( rtimvOverlayAccess & roa,
-                             mx::app::appConfigurator & config
-                           )
+int dmStatus::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurator &config )
 {
-   m_roa = roa;
-   m_qgs = roa.m_graphicsView->scene();
+    m_roa = roa;
+    m_qgs = roa.m_graphicsView->scene();
 
+    config.configUnused( m_deviceName, mx::app::iniFile::makeKey( "dm", "name" ) );
 
-   config.configUnused(m_deviceName, mx::app::iniFile::makeKey("dm", "name"));
+    if( m_deviceName == "" )
+    {
+        pluginLogVerbose( "not configured" );
+        m_enableable = false;
+        disableOverlay();
+        return 1; // Skip the overlay when no device is configured.
+    }
 
-   if(m_deviceName == "")
-   {
-      pluginLogVerbose("not configured");
-      m_enableable = false;
-      disableOverlay();
-      return 1; // Skip the overlay when no device is configured.
-   }
+    m_enableable = true;
+    m_enabled    = true;
 
-   m_enableable = true;
-   m_enabled = true;
+    config.configUnused( m_rhDeviceName, mx::app::iniFile::makeKey( "dm", "rhDevice" ) );
 
-   config.configUnused(m_rhDeviceName, mx::app::iniFile::makeKey("dm", "rhDevice"));
+    pluginLogVerbose( std::format( "enabling for {}/{}", m_deviceName, m_rhDeviceName ) );
 
-   pluginLogVerbose(std::format("enabling for {}/{}", m_deviceName, m_rhDeviceName));
+    enableOverlay();
 
-   enableOverlay();
-   
-   if(m_roa.m_dictionary != nullptr)
-   {
-      // Register the humidity element for dictionary updates.
-      (*m_roa.m_dictionary)[m_rhDeviceName + ".humidity.current"].setBlob(nullptr, 0);
-   }
+    if( m_roa.m_dictionary != nullptr )
+    {
+        // Register the humidity element for dictionary updates.
+        ( *m_roa.m_dictionary )[m_rhDeviceName + ".humidity.current"].setBlob( nullptr, 0 );
+    }
 
-   return 0;
+    return 0;
 }
 
 int dmStatus::updateOverlay()
