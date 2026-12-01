@@ -3574,6 +3574,14 @@ inline int xCtrl::doSync( bool summary )
                                 ", which does not exist on this version of systemd" );
         }
     }
+    for( const auto &d : m_allowLocal.disallowed )
+    {
+        if( !sections.empty() && !sections.count( d ) )
+        {
+            warnings.push_back( allowListPath( true ) + " disallows " + d +
+                                ", which does not exist on this version of systemd: a typo?" );
+        }
+    }
 
     // systemd checks the values of magaox.conf and every app's .conf at once; then the role-wide settings
     std::vector<std::string> listedNames;

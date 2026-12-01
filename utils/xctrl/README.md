@@ -186,10 +186,13 @@ RestrictRealtime
 MemoryMax
 ```
 
-`sync` says what it read, and warns about invalid keys that may be misspelled or this version of systemd does not have: 
+`sync` says what it read, and warns about entries, under `[allowed]` or `[disallowed]`, that this version of
+systemd does not have, which are often typos: 
 
 ```
 parsed allow list /etc/magaox/systemd-directives.txt, taking 35 valid [systemd] directives from its 35 defaults; /etc/magaox/systemd-directives.local.txt override removed 3 directives, and added 1 additional directives
+warning: /etc/magaox/systemd-directives.local.txt allows adsfasdfasd, which does not exist on this version of systemd
+warning: /etc/magaox/systemd-directives.local.txt disallows ladkjfaasdfadf, which does not exist on this version of systemd: a typo?
 ```
 
 Without the override only the defaults are used. Without the defaults, `sync`, and an editor's `start` or `startup`,
@@ -287,7 +290,7 @@ timeoutStopSec = 60
 | `MemoryMax` | yes | size, percent of RAM, `infinity` (`infinity`) | Hard cap: above it the kernel kills the app for lack of memory, and `OOMPolicy` applies. Guards the host against a leak. |
 | `MemoryHigh` | yes | size, percent, `infinity` (`infinity`) | Soft cap: above it the app is slowed and its memory reclaimed, not killed. |
 | `MemorySwapMax` | yes | size, `infinity` (`infinity`) | Swap the app may use; `0` keeps it out of swap, for steady latency. |
-| `OOMScoreAdjust` | yes | -1000 to 1000 (0) | How likely the kernel is to kill this app when the host runs out of memory; -1000 never. |
+| `OOMScoreAdjust` | no | -1000 to 1000 (0) | How likely the kernel is to kill this app when the host runs out of memory; -1000 never. |
 | `MemoryMin`, `MemoryLow` | no | size | Memory protected from being reclaimed (hard, soft). |
 | `MemoryZSwapMax` | no | size | Compressed swap the app may use. |
 | `TasksMax` | no | number, percent, `infinity` | Most threads and processes; the default is high enough for MagAO-X apps. |
@@ -323,6 +326,8 @@ timeoutStopSec = 60
 |---|---|---|---|
 | `IOAccounting` | yes | `yes`, `no` (`no`) | Counts the app's disk reads and writes, shown by `status -vv` as IO. Negligible cost. |
 | `IPAccounting` | yes | `yes`, `no` (`no`) | Counts the app's network traffic, shown by `status -vv` as NET. A small per-packet cost (a BPF program on the app's sockets). |
+| `MemoryAccounting` | yes | `yes`, `no` (on with cgroup v2) | Tracks the app's memory use, behind MEM, MEMPEAK and SWAP. `MemoryMax` and `MemoryHigh` turn it on themselves; `no` leaves those columns blank. |
+| `TasksAccounting` | yes | `yes`, `no` (`yes`, the host's `DefaultTasksAccounting`) | Counts the app's threads and processes, shown by `status -vv` as TASKS, and needed for `TasksMax`. Negligible cost. |
 
 ## Dangerous directives
 
