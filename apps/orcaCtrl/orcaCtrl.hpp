@@ -850,7 +850,7 @@ inline orcaCtrl::orcaCtrl() : MagAOXApp( MAGAOX_CURRENT_SHA1, MAGAOX_REPO_MODIFI
     // m_acqBuff.memory_size = 0;
     // m_acqBuff.memory      = 0;
 
-    m_defaultReadoutSpeed    = "standard";
+    m_defaultReadoutSpeed    = "ultra_quiet";
     m_readoutSpeedNames      = { "standard", "ultra_quiet" };
     m_readoutSpeedNameLabels = { "Standard", "Ultra Quiet" };
 
