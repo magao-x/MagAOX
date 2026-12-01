@@ -25,13 +25,13 @@ int warnings::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurator &
 
     if( m_deviceName == "" )
     {
-        pluginLogInfo( "not configured" );
+        pluginLogVerbose( "not configured" );
         m_enableable = false;
         disableOverlay();
         return 1; // Tell rtimv to unload me since not configured.
     }
 
-    pluginLogInfo( std::format( "enabling for {}", m_deviceName ) );
+    pluginLogVerbose( std::format( "enabling for {}", m_deviceName ) );
 
     config.configUnused( m_cautionKeys, mx::app::iniFile::makeKey( "rules", "cautions" ) );
     config.configUnused( m_warningKeys, mx::app::iniFile::makeKey( "rules", "warnings" ) );

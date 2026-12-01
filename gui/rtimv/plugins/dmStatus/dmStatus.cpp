@@ -23,7 +23,7 @@ int dmStatus::attachOverlay( rtimvOverlayAccess & roa,
 
    if(m_deviceName == "")
    {
-      pluginLogInfo("not configured");
+      pluginLogVerbose("not configured");
       m_enableable = false;
       disableOverlay();
       return 1; //Tell rtimv to unload me since not configured.
@@ -34,7 +34,7 @@ int dmStatus::attachOverlay( rtimvOverlayAccess & roa,
 
    config.configUnused(m_rhDeviceName, mx::app::iniFile::makeKey("dm", "rhDevice"));
 
-   pluginLogInfo(std::format("enabling for {}/{}", m_deviceName, m_rhDeviceName));
+   pluginLogVerbose(std::format("enabling for {}/{}", m_deviceName, m_rhDeviceName));
 
    enableOverlay();
    
