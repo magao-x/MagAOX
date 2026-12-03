@@ -138,6 +138,22 @@ def verify_file(src, dest, dry_run):
         log.debug(f"Would have verified that {src} and {dest} have identical metadata for {props}")
     return True
 
+def same_filesystem(src: pathlib.Path, dest: pathlib.Path) -> bool:
+    existing = dest
+    while not existing.exists():
+        existing = existing.parent
+    return src.stat().st_dev == existing.stat().st_dev
+
+def rename_file(src: pathlib.Path, dest: pathlib.Path, dry_run: bool):
+    # os.rename silently replaces an existing destination on POSIX, so check first
+    if os.path.lexists(dest):
+        raise RuntimeError(f"Refusing to rename {src} -> {dest} because the destination exists")
+    if not dry_run:
+        os.rename(src, dest)
+        log.info(f"Renamed {src} -> {dest}")
+    else:
+        log.debug(f"Would have renamed {src} to {dest}")
+
 def remove_file(src, dry_run):
     if not dry_run:
         src.unlink()
@@ -192,6 +208,9 @@ def _recursive_organize_dir(role: str, data_kind: str, src_dir: pathlib.Path, de
                 log.warning(f"Skip   {child} because it is already at its destination {new_target}")
                 continue
             make_parent_dirs(new_target.parent, dry_run)
+            if same_filesystem(child, new_target):
+                rename_file(child, new_target, dry_run)
+                continue
             copy_file_if_needed(child, new_target, dry_run)
             if not verify_file(child, new_target, dry_run):
                 raise RuntimeError(f"Differing file metadata for {child} and {new_target}")
