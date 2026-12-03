@@ -12,7 +12,7 @@ from grp import getgrnam
 run_ts = datetime.datetime.now().replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H%M%S")
 outfile = f'organize_xfiles_{run_ts}.log'
 log = logging.getLogger('organize_xfiles')
-fmt = logging.Formatter('%(asctime)s %(levelname)-8s %(name)-15s %(message)s')
+fmt = logging.Formatter('%(asctime)s %(levelname)-8s %(message)s')
 stderr_stream = logging.StreamHandler()
 stderr_stream.setFormatter(fmt)
 log_to_file = logging.FileHandler(outfile)
@@ -81,14 +81,29 @@ def parse_xname(name):
 #  * \verbatim
 #  *      devName/YYYY/MM/DD
 #  * \endverbatim
+# SEMESTER_ENDS = {}
+MAX_DATE_TO_SEMESTER_NAME_PAIRS = []
+today = datetime.date.today()
+for yr in range(2019, today.year + 1):
+    d = (yr, 6, 15)
+    # SEMESTER_ENDS[f"{yr}A"] = d
+    MAX_DATE_TO_SEMESTER_NAME_PAIRS.append((d, f"{yr}A"))
+    d = (yr, 12, 31)
+    # SEMESTER_ENDS[f"{yr}B"] = d
+    MAX_DATE_TO_SEMESTER_NAME_PAIRS.append((d, f"{yr}B"))
 
-def file_time_rel_path(root: pathlib.Path, xfile) -> pathlib.Path:
+def semester_from_ymd_tuple(ymd_tuple):
+    for d, semester in MAX_DATE_TO_SEMESTER_NAME_PAIRS:
+        if ymd_tuple <= d:
+            return semester
+    raise ValueError(f"Can't assign {ymd_tuple} to a known semester")
+
+def file_time_rel_path(root: pathlib.Path, xfile: XFile, data_kind: str, role: str) -> pathlib.Path:
     fmt_from_hpp = "%04i_%02i_%02i"
-    dest = fmt_from_hpp % (xfile.year, xfile.month, xfile.day) + '/' + xfile.filename
-    if root.name == xfile.devname:
-        dest = root / dest
-    else:
-        dest = root / xfile.devname / dest
+    date_tuple = (xfile.year, xfile.month, xfile.day)
+    date_folder = fmt_from_hpp % date_tuple
+    semester = semester_from_ymd_tuple(date_tuple)
+    dest = root / semester / role / "opt" / "MagAOX" / data_kind / xfile.devname / date_folder / xfile.filename
     return dest
 
 def copy_file_if_needed(src, dest, dry_run):
@@ -130,7 +145,6 @@ def remove_file(src, dry_run):
     else:
         log.debug(f"Would have removed {src}")
 
-
 def mkdir_and_chown(dir_path: pathlib.Path, dry_run: bool):
     if not dir_path.parent.is_dir():
         mkdir_and_chown(dir_path.parent, dry_run=dry_run)
@@ -162,26 +176,21 @@ def make_parent_dirs(parent: pathlib.Path, dry_run: bool):
         log.debug(f"Made dir {parent}")
     PARENT_DIRS.add(parent_path_str)
 
-def organize_store(store_root: pathlib.Path, dry_run):
-    try:
-        folder_dt = datetime.datetime.strptime(store_root.name, "%Y_%m_%d")
-        log.debug(f"{store_root} matches a YYYY-MM-DD format, not descending into it")
-        return
-    except ValueError:
-        pass
-
-    for child in store_root.glob('*'):
-        if 'lookyloo' in child.name or 'selfRM' in child.name:
-            continue
+def _recursive_organize_dir(role: str, data_kind: str, src_dir: pathlib.Path, dest_root: pathlib.Path, dry_run: bool):
+    for child in src_dir.glob('*'):
         if child.is_dir():
-            log.debug(f'Descending to {child}')
-            organize_store(child, dry_run)
+            _recursive_organize_dir(role, data_kind, child, dest_root, dry_run)
+            continue
         else:
             try:
-                new_target = file_time_rel_path(store_root, parse_xname(child.name))
+                xfile = parse_xname(child.name)
             except Exception:
-                log.exception(f"{child} failed to parse")
-                raise
+                log.exception(f"{child} failed to parse as a standard MagAO-X file name")
+                continue
+            new_target = file_time_rel_path(dest_root, xfile, data_kind, role)
+            if new_target.exists() and child.samefile(new_target):
+                log.warning(f"Skip   {child} because it is already at its destination {new_target}")
+                continue
             make_parent_dirs(new_target.parent, dry_run)
             copy_file_if_needed(child, new_target, dry_run)
             if not verify_file(child, new_target, dry_run):
@@ -189,18 +198,48 @@ def organize_store(store_root: pathlib.Path, dry_run):
             else:
                 remove_file(child, dry_run)
 
-def main(root_dirs, dry_run):
-    log.debug(f"Organizing all of these: {root_dirs}")
-    for root_dir in root_dirs:
-        log.debug(f"Visiting {root_dir}")
-        organize_store(pathlib.Path(root_dir), dry_run)
+def organize_store(role: str, logs_root: pathlib.Path, rawimages_root: pathlib.Path, telem_root: pathlib.Path, destination_semesters_root: pathlib.Path, dry_run: bool):
+    _recursive_organize_dir(role, 'logs', logs_root, destination_semesters_root, dry_run)
+    _recursive_organize_dir(role, 'rawimages', rawimages_root, destination_semesters_root, dry_run)
+    _recursive_organize_dir(role, 'telem', telem_root, destination_semesters_root, dry_run)
+
+
+def main(args):
+    dry_run = not args.apply_changes
+    logs_root : pathlib.Path = args.LOGS_ROOT
+    rawimages_root : pathlib.Path = args.RAWIMAGES_ROOT
+    telem_root : pathlib.Path = args.TELEM_ROOT
+    for d in [logs_root, rawimages_root, telem_root]:
+        if not d.is_dir():
+            raise RuntimeError(f"Not found: {d}")
+    log.debug(f"Organizing all of these: {logs_root} {rawimages_root} {telem_root}")
+    destination_semesters_root : pathlib.Path = args.DESTINATION_SEMESTERS_ROOT
+    resolved_dest = destination_semesters_root.resolve()
+    for d in [logs_root, rawimages_root, telem_root]:
+        if resolved_dest.is_relative_to(d.resolve()):
+            raise RuntimeError(f"Destination {destination_semesters_root} must not be (or be inside) source {d}")
+    if not dry_run:
+        mkdir_and_chown(destination_semesters_root, dry_run)
+    log.debug(f"Organizing ({dry_run=})")
+    organize_store(
+        args.ROLE,
+        logs_root,
+        rawimages_root,
+        telem_root,
+        destination_semesters_root,
+        dry_run,
+    )
     return 0
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('ROOT_DIRS', nargs='+')
+    parser.add_argument('ROLE')
+    parser.add_argument('LOGS_ROOT', type=pathlib.Path)
+    parser.add_argument('RAWIMAGES_ROOT', type=pathlib.Path)
+    parser.add_argument('TELEM_ROOT', type=pathlib.Path)
+    parser.add_argument('DESTINATION_SEMESTERS_ROOT', type=pathlib.Path)
     parser.add_argument('--apply-changes', action='store_true')
     args = parser.parse_args()
     dry_run = not args.apply_changes
-    sys.exit(main(args.ROOT_DIRS, dry_run))
+    sys.exit(main(args))

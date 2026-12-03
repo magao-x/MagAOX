@@ -3,7 +3,7 @@ Follow these code style and documentation rules exactly.
 0) Agents should never control the actual instrument hardware.
   - Users should run such tools on their local workstations/laptops. If the environment suggests this isn't a personal workstation, stop and ask for clarification.
   - Do not use commands like `getINDI` and `setINDI` when an INDI tunnel is open to any instrument computer
-  - Before beginning work, use `hostname` to verify you are **not** running on any machine beginning with `exao` (i.e. `exao1`).
+  - Warn when `hostname` indicates you are running on `exao*` (e.g. `exao1`) and avoid any actions that could disrupt the system for other users (e.g. heavy computation, disk use, or network traffic)
   - When a task requires interrogating the real instrument, ask the user to run any such commands / hardware steps and report the results.
 
 1) Style, Reuse of Code, and Brevity 
