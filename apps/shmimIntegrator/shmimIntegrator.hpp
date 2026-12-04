@@ -7,9 +7,11 @@
 #ifndef shmimIntegrator_hpp
 #define shmimIntegrator_hpp
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <limits>
+#include <utility>
 
 #include <mx/math/floatUtils.hpp>
 
@@ -56,8 +58,44 @@ struct dark2ShmimT
     };
 };
 
+/// Configuration and INDI tag for the third optional dark monitor.
+struct dark3ShmimT
+{
+    /// Return the configuration section for this monitor.
+    static std::string configSection()
+    {
+        return "dark3Shmim";
+    }
+
+    /// Return the prefix for this monitor's INDI properties.
+    static std::string indiPrefix()
+    {
+        return "dark3";
+    }
+};
+
+/// Configuration and INDI tag for the fourth optional dark monitor.
+struct dark4ShmimT
+{
+    /// Return the configuration section for this monitor.
+    static std::string configSection()
+    {
+        return "dark4Shmim";
+    }
+
+    /// Return the prefix for this monitor's INDI properties.
+    static std::string indiPrefix()
+    {
+        return "dark4";
+    }
+};
+
 /** \defgroup shmimIntegrator ImageStreamIO Stream Integrator
  * \brief Integrates (i.e. averages) an ImageStreamIO image stream.
+ * Block averages subtract each enabled, size-matched dark. Moving averages use only `darkShmim`.
+ * Set `shmimName` in `dark2Shmim`, `dark3Shmim`, or `dark4Shmim` to select a stream. Set `enabled` in any
+ * of those sections to choose whether subtraction starts on (the default) or off. The INDI `dark2_enable`,
+ * `dark3_enable`, and `dark4_enable` switches change subtraction at runtime while the monitors receive frames.
  *
  * <a href="../handbook/operating/software/apps/shmimIntegrator.html">Application Documentation</a>
  *
@@ -80,6 +118,8 @@ class shmimIntegrator : public MagAOXApp<true>,
                         public dev::shmimMonitor<shmimIntegrator>,
                         public dev::shmimMonitor<shmimIntegrator, darkShmimT>,
                         public dev::shmimMonitor<shmimIntegrator, dark2ShmimT>,
+                        public dev::shmimMonitor<shmimIntegrator, dark3ShmimT>,
+                        public dev::shmimMonitor<shmimIntegrator, dark4ShmimT>,
                         public dev::frameGrabber<shmimIntegrator>,
                         public dev::telemeter<shmimIntegrator>
 {
@@ -91,6 +131,10 @@ class shmimIntegrator : public MagAOXApp<true>,
 
     friend class dev::shmimMonitor<shmimIntegrator, dark2ShmimT>;
 
+    friend class dev::shmimMonitor<shmimIntegrator, dark3ShmimT>;
+
+    friend class dev::shmimMonitor<shmimIntegrator, dark4ShmimT>;
+
     friend class dev::frameGrabber<shmimIntegrator>;
 
     friend class dev::telemeter<shmimIntegrator>;
@@ -100,6 +144,10 @@ class shmimIntegrator : public MagAOXApp<true>,
     typedef dev::shmimMonitor<shmimIntegrator, darkShmimT> darkMonitorT;
 
     typedef dev::shmimMonitor<shmimIntegrator, dark2ShmimT> dark2MonitorT;
+
+    typedef dev::shmimMonitor<shmimIntegrator, dark3ShmimT> dark3MonitorT;
+
+    typedef dev::shmimMonitor<shmimIntegrator, dark4ShmimT> dark4MonitorT;
 
     typedef dev::frameGrabber<shmimIntegrator> frameGrabberT;
 
@@ -141,7 +189,7 @@ class shmimIntegrator : public MagAOXApp<true>,
     bool m_fileSaver{ false };
     ///@}
 
-    /// Committed input geometry and converter, imported only by its monitor.
+    /// Committed input geometry and converters, imported only by its monitor.
     struct imageInfo
     {
         uint32_t m_width{ 0 }; ///< Committed width.
@@ -150,7 +198,13 @@ class shmimIntegrator : public MagAOXApp<true>,
 
         size_t m_pixels{ 0 }; ///< Validated pixel count; zero means unavailable.
 
-        realT ( *m_pixget )( void *, size_t ){ nullptr }; ///< Converter for this allocation.
+        size_t m_bytes{ 0 }; ///< Size of one frame in bytes, in the stream's data type.
+
+        void ( *m_setFrame )( realT *, const void *, size_t ){
+            nullptr }; ///< Converts a frame of this allocation's type, replacing the destination.
+
+        void ( *m_addFrame )( realT *, const void *, size_t ){
+            nullptr }; ///< Converts a frame of this allocation's type, adding it to the destination.
     };
 
     /// One optional dark image, owned under m_imageMutex.
@@ -162,7 +216,12 @@ class shmimIntegrator : public MagAOXApp<true>,
 
         bool m_set{ false }; ///< A complete frame has been installed since allocation.
 
-        bool m_failed{ false }; ///< A failed allocation gates output until a successful allocation of this dark.
+        bool m_failed{ false }; ///< An enabled dark's failed allocation gates output until a successful allocation.
+
+        bool m_enabled{ true }; ///< Apply this correction when a compatible frame is available.
+
+        /// Check whether a complete dark matches both source dimensions.
+        bool matches( const imageInfo &source /**< [in] source descriptor */ ) const;
     };
 
     /// Protects all app image, configuration, readiness, and state-string data below.
@@ -173,11 +232,21 @@ class shmimIntegrator : public MagAOXApp<true>,
 
     imageInfo m_source; ///< Committed source descriptor; never synthesized from a saved file.
 
+    /// Private copy of the current source frame.
+    /** The source is read with a single memcpy and then converted from this copy, so a slow conversion does not hold
+     * the source's cache lines while its writer, e.g. a camera feeding the AO loop, writes the next frame.
+     */
+    std::vector<char> m_staged;
+
     bool m_sourceFailed{ false }; ///< Invalid source allocation also gates saved-image publication.
 
     darkFrame m_dark; ///< First optional correction image.
 
     darkFrame m_dark2; ///< Second optional correction image.
+
+    darkFrame m_dark3; ///< Third optional correction image.
+
+    darkFrame m_dark4; ///< Fourth optional correction image.
 
     mx::improc::eigenCube<realT> m_accumImages; ///< Moving-average history for the prepared generation.
 
@@ -269,8 +338,15 @@ class shmimIntegrator : public MagAOXApp<true>,
     /// Publish an image-state snapshot; caller holds m_indiMutex.
     void updateIntegratorINDI();
 
+    /// Return the running frame count and output stride, or zeros while awaiting reconfiguration.
+    /** The caller holds m_imageMutex. */
+    std::pair<unsigned, unsigned> appliedAveraging() const;
+
     /// Invalidate unclaimed work and advance the request generation; caller holds m_imageMutex.
     void requestReconfigure();
+
+    /// Check for a failed source or dark allocation while holding m_imageMutex.
+    bool inputFailed() const;
 
     /// Import a source descriptor and request a coordinated configuration transition.
     int allocate( const dev::shmimT &tag /**< [in] source monitor tag */ );
@@ -293,6 +369,20 @@ class shmimIntegrator : public MagAOXApp<true>,
     int processImage( void              *source /**< [in] current dark frame */,
                       const dark2ShmimT &tag /**< [in] second-dark monitor tag */ );
 
+    /// Allocate the third dark and reset its readiness.
+    int allocate( const dark3ShmimT &tag /**< [in] third-dark monitor tag */ );
+
+    /// Install a complete third dark atomically with respect to subtraction.
+    int processImage( void              *source /**< [in] current dark frame */,
+                      const dark3ShmimT &tag /**< [in] third-dark monitor tag */ );
+
+    /// Allocate the fourth dark and reset its readiness.
+    int allocate( const dark4ShmimT &tag /**< [in] fourth-dark monitor tag */ );
+
+    /// Install a complete fourth dark atomically with respect to subtraction.
+    int processImage( void              *source /**< [in] current dark frame */,
+                      const dark4ShmimT &tag /**< [in] fourth-dark monitor tag */ );
+
     /// Common optional-dark allocation and transition.
     int allocateDark( darkFrame &dark /**< [in/out] dark storage */,
                       uint32_t   width /**< [in] monitor width */,
@@ -301,6 +391,17 @@ class shmimIntegrator : public MagAOXApp<true>,
 
     /// Copy an entire dark under the image-state lock.
     int processDark( darkFrame &dark /**< [in/out] dark storage */, void *source /**< [in] current frame */ );
+
+    /// Register a subtraction toggle for each configured numbered dark stream.
+    int registerDarkSwitches();
+
+    /// Apply a dark switch request and discard unclaimed work from the previous setting.
+    int setDarkEnabled( darkFrame               &dark /**< [in/out] correction to switch */,
+                        pcf::IndiProperty       &property /**< [in/out] registered switch */,
+                        const pcf::IndiProperty &request /**< [in] received switch command */ );
+
+    /// Identify the dark switch settings in a saved filename while holding m_imageMutex.
+    std::string savedDarkSuffix() const;
 
     /// Read the newest matching saved image without holding either app mutex.
     int findMatchingDark();
@@ -312,7 +413,8 @@ class shmimIntegrator : public MagAOXApp<true>,
 
     /// Save an independently owned completed average outside the image-state lock.
     int saveImage( const imageT      &image /**< [in] completed average */,
-                   const std::string &stateString /**< [in] state at completion */ );
+                   const std::string &stateString /**< [in] state at completion */,
+                   const std::string &darkSuffix /**< [in] enabled dark corrections at completion */ );
 
     /** \name dev::frameGrabber interface
      * @{ */
@@ -335,13 +437,19 @@ class shmimIntegrator : public MagAOXApp<true>,
     int reconfig();
     ///@}
 
-    pcf::IndiProperty m_indiP_nAverage; ///< Requested/current frame count.
+    pcf::IndiProperty m_indiP_nAverage; ///< Requested and applied frame counts and applied publication stride.
 
     pcf::IndiProperty m_indiP_avgTime; ///< Requested/current averaging duration.
 
     pcf::IndiProperty m_indiP_nUpdate; ///< Requested/current update cadence.
 
     pcf::IndiProperty m_indiP_startAveraging; ///< Start/stop switch.
+
+    pcf::IndiProperty m_indiP_dark2Enable; ///< Toggle subtraction of the second correction.
+
+    pcf::IndiProperty m_indiP_dark3Enable; ///< Toggle subtraction of the third correction.
+
+    pcf::IndiProperty m_indiP_dark4Enable; ///< Toggle subtraction of the fourth correction.
 
     /// Request a frame-count change.
     INDI_NEWCALLBACK_DECL( shmimIntegrator, m_indiP_nAverage );
@@ -354,6 +462,15 @@ class shmimIntegrator : public MagAOXApp<true>,
 
     /// Start or stop averaging and invalidate stale disk lookups.
     INDI_NEWCALLBACK_DECL( shmimIntegrator, m_indiP_startAveraging );
+
+    /// Enable or bypass the second correction.
+    INDI_NEWCALLBACK_DECL( shmimIntegrator, m_indiP_dark2Enable );
+
+    /// Enable or bypass the third correction.
+    INDI_NEWCALLBACK_DECL( shmimIntegrator, m_indiP_dark3Enable );
+
+    /// Enable or bypass the fourth correction.
+    INDI_NEWCALLBACK_DECL( shmimIntegrator, m_indiP_dark4Enable );
 
     pcf::IndiProperty m_indiP_fpsSource; ///< Subscription to the source FPS.
 
@@ -390,8 +507,29 @@ inline void shmimIntegrator::setupConfig()
     SHMIMMONITORT_SETUP_CONFIG( shmimMonitorT, config );
     SHMIMMONITORT_SETUP_CONFIG( darkMonitorT, config );
     SHMIMMONITORT_SETUP_CONFIG( dark2MonitorT, config );
+    SHMIMMONITORT_SETUP_CONFIG( dark3MonitorT, config );
+    SHMIMMONITORT_SETUP_CONFIG( dark4MonitorT, config );
+
+    // The third and fourth dark streams require explicit names instead of the base's app-name default.
+    dark3MonitorT::m_shmimName.clear();
+    dark4MonitorT::m_shmimName.clear();
+
     FRAMEGRABBER_SETUP_CONFIG( config );
     TELEMETER_SETUP_CONFIG( config );
+
+    for( const auto &section :
+         { dark2ShmimT::configSection(), dark3ShmimT::configSection(), dark4ShmimT::configSection() } )
+    {
+        config.add( section + ".enabled",
+                    "",
+                    section + ".enabled",
+                    argType::Required,
+                    section,
+                    "enabled",
+                    false,
+                    "bool",
+                    "Subtract this configured dark at startup. Default true. Can be changed via INDI." );
+    }
 
     config.add( "integrator.nAverage",
                 "",
@@ -462,7 +600,7 @@ inline void shmimIntegrator::setupConfig()
                 "stateSource",
                 false,
                 "string",
-                "///< Device name for getting the state string for file management.  This device should have "
+                "Device name for getting the state string for file management. This device should have "
                 "*.state_string.current." );
     config.add( "integrator.fileSaver",
                 "",
@@ -481,8 +619,14 @@ inline int shmimIntegrator::loadConfigImpl( mx::app::appConfigurator &_config )
     SHMIMMONITORT_LOAD_CONFIG( shmimMonitorT, _config );
     SHMIMMONITORT_LOAD_CONFIG( darkMonitorT, _config );
     SHMIMMONITORT_LOAD_CONFIG( dark2MonitorT, _config );
+    SHMIMMONITORT_LOAD_CONFIG( dark3MonitorT, _config );
+    SHMIMMONITORT_LOAD_CONFIG( dark4MonitorT, _config );
     FRAMEGRABBER_LOAD_CONFIG( _config );
     TELEMETER_LOAD_CONFIG( _config );
+
+    _config( m_dark2.m_enabled, "dark2Shmim.enabled" );
+    _config( m_dark3.m_enabled, "dark3Shmim.enabled" );
+    _config( m_dark4.m_enabled, "dark4Shmim.enabled" );
 
     _config( m_nAverageDefault, "integrator.nAverage" );
     m_nAverage = m_nAverageDefault;
@@ -498,14 +642,18 @@ inline int shmimIntegrator::loadConfigImpl( mx::app::appConfigurator &_config )
     _config( m_fileSaver, "integrator.fileSaver" );
 
     if( !m_nAverageDefault || !mx::math::isFinite( m_avgTime ) || m_avgTime < 0 )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, "invalid integrator configuration" } );
+    }
     return 0;
 }
 
 inline void shmimIntegrator::loadConfig()
 {
     if( loadConfigImpl( config ) < 0 )
+    {
         m_shutdown = 1;
+    }
 }
 
 inline int shmimIntegrator::appStartup()
@@ -515,6 +663,10 @@ inline int shmimIntegrator::appStartup()
         m_indiP_nAverage, "nAverage", 1, std::numeric_limits<unsigned>::max(), 1, "%u" );
     m_indiP_nAverage["current"].set( m_nAverage );
     m_indiP_nAverage["target"].set( m_nAverage );
+    m_indiP_nAverage.add( pcf::IndiElement( "applied" ) );
+    m_indiP_nAverage["applied"] = 0u;
+    m_indiP_nAverage.add( pcf::IndiElement( "stride" ) );
+    m_indiP_nAverage["stride"] = 0u;
 
     if( registerIndiPropertyNew( m_indiP_nAverage, INDI_NEWCALLBACK( m_indiP_nAverage ) ) < 0 )
     {
@@ -596,9 +748,25 @@ inline int shmimIntegrator::appStartup()
         }
     }
 
+    if( registerDarkSwitches() < 0 )
+    {
+        return -1;
+    }
+
     SHMIMMONITORT_APP_STARTUP( shmimMonitorT );
     SHMIMMONITORT_APP_STARTUP( darkMonitorT );
     SHMIMMONITORT_APP_STARTUP( dark2MonitorT );
+
+    if( !dark3MonitorT::shmimName().empty() )
+    {
+        SHMIMMONITORT_APP_STARTUP( dark3MonitorT );
+    }
+
+    if( !dark4MonitorT::shmimName().empty() )
+    {
+        SHMIMMONITORT_APP_STARTUP( dark4MonitorT );
+    }
+
     FRAMEGRABBER_APP_STARTUP;
     TELEMETER_APP_STARTUP;
 
@@ -612,33 +780,72 @@ inline int shmimIntegrator::appLogic()
     SHMIMMONITORT_APP_LOGIC( shmimMonitorT );
     SHMIMMONITORT_APP_LOGIC( darkMonitorT );
     SHMIMMONITORT_APP_LOGIC( dark2MonitorT );
+
+    if( !dark3MonitorT::shmimName().empty() )
+    {
+        SHMIMMONITORT_APP_LOGIC( dark3MonitorT );
+    }
+
+    if( !dark4MonitorT::shmimName().empty() )
+    {
+        SHMIMMONITORT_APP_LOGIC( dark4MonitorT );
+    }
+
     FRAMEGRABBER_APP_LOGIC;
     TELEMETER_APP_LOGIC;
 
     if( findMatchingDark() < 0 )
+    {
         log<software_error>( { __FILE__, __LINE__, "saved-image lookup failed" } );
+    }
 
     std::lock_guard<std::mutex> lock( m_indiMutex );
     SHMIMMONITORT_UPDATE_INDI( shmimMonitorT );
     SHMIMMONITORT_UPDATE_INDI( darkMonitorT );
     SHMIMMONITORT_UPDATE_INDI( dark2MonitorT );
+
+    if( !dark3MonitorT::shmimName().empty() )
+    {
+        SHMIMMONITORT_UPDATE_INDI( dark3MonitorT );
+    }
+
+    if( !dark4MonitorT::shmimName().empty() )
+    {
+        SHMIMMONITORT_UPDATE_INDI( dark4MonitorT );
+    }
+
     FRAMEGRABBER_UPDATE_INDI;
+
     updateIntegratorINDI();
+
     return 0;
+}
+
+inline std::pair<unsigned, unsigned> shmimIntegrator::appliedAveraging() const
+{
+    if( m_running && m_prepared && !m_savedImage && m_activeGeneration == m_generation )
+    {
+        return { m_activeAverage, m_activeUpdate ? m_activeUpdate : m_activeAverage };
+    }
+
+    return { 0, 0 };
 }
 
 inline void shmimIntegrator::updateIntegratorINDI()
 {
-    bool     running, valid;
-    unsigned average, update;
-    float    time;
-    { // mutex scope
+    bool                          running, valid;
+    unsigned                      average, update;
+    std::pair<unsigned, unsigned> applied;
+    float                         time;
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         running = m_running;
         valid   = m_imageValid;
         average = m_nAverage;
         update  = m_nUpdate;
         time    = m_avgTime;
+
+        applied = appliedAveraging();
     }
     state( running ? stateCodes::OPERATING : stateCodes::READY );
     updateSwitchIfChanged( m_indiP_startAveraging,
@@ -646,9 +853,13 @@ inline void shmimIntegrator::updateIntegratorINDI()
                            running ? pcf::IndiElement::On : pcf::IndiElement::Off,
                            running ? INDI_BUSY : INDI_IDLE );
     if( m_fileSaver )
+    {
         updateIfChanged( m_indiP_imageValid, "flag", valid ? "yes" : "no" );
-    updateIfChanged( m_indiP_nAverage, "current", average, INDI_IDLE );
-    updateIfChanged( m_indiP_nAverage, "target", average, INDI_IDLE );
+    }
+    updateIfChanged<unsigned>( m_indiP_nAverage,
+                               { "current", "target", "applied", "stride" },
+                               { average, average, applied.first, applied.second },
+                               INDI_IDLE );
     updateIfChanged( m_indiP_avgTime, "current", time, INDI_IDLE );
     updateIfChanged( m_indiP_avgTime, "target", time, INDI_IDLE );
     updateIfChanged( m_indiP_nUpdate, "current", update, INDI_IDLE );
@@ -658,7 +869,7 @@ inline void shmimIntegrator::updateIntegratorINDI()
 
 inline int shmimIntegrator::appShutdown()
 {
-    { // mutex scope
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         m_stopping = true;
         m_updated  = false;
@@ -668,6 +879,8 @@ inline int shmimIntegrator::appShutdown()
     SHMIMMONITORT_APP_SHUTDOWN( shmimMonitorT );
     SHMIMMONITORT_APP_SHUTDOWN( darkMonitorT );
     SHMIMMONITORT_APP_SHUTDOWN( dark2MonitorT );
+    SHMIMMONITORT_APP_SHUTDOWN( dark3MonitorT );
+    SHMIMMONITORT_APP_SHUTDOWN( dark4MonitorT );
     FRAMEGRABBER_APP_SHUTDOWN;
     TELEMETER_APP_SHUTDOWN;
     return 0;
@@ -677,12 +890,17 @@ inline shmimIntegrator::imageInfo shmimIntegrator::describeImage( uint32_t width
 {
     // eigenCube uses signed int products internally, including in resize().
     if( width == 0 || height == 0 || width > std::numeric_limits<int>::max() / height )
+    {
         return {};
-    auto   converter = getPixPointer<realT>( type );
-    size_t pixels    = size_t( width ) * height;
-    if( !converter || pixels > size_t( std::numeric_limits<ptrdiff_t>::max() ) / sizeof( realT ) )
+    }
+    auto   setFrame = getPixFramePointer<realT, false>( type );
+    auto   addFrame = getPixFramePointer<realT, true>( type );
+    size_t pixels   = size_t( width ) * height;
+    if( !setFrame || !addFrame || pixels > size_t( std::numeric_limits<ptrdiff_t>::max() ) / sizeof( realT ) )
+    {
         return {};
-    return { width, height, pixels, converter };
+    }
+    return { width, height, pixels, pixels * ImageStreamIO_typesize( type ), setFrame, addFrame };
 }
 
 inline void shmimIntegrator::requestReconfigure()
@@ -696,8 +914,21 @@ inline void shmimIntegrator::requestReconfigure()
     m_sinceUpdate = 0;
     m_imageValid  = false;
     if( m_fileSaver && !m_running )
+    {
         m_stateStringChanged = true;
+    }
     m_imageCondition.notify_all();
+}
+
+inline bool shmimIntegrator::inputFailed() const
+{
+    return m_sourceFailed || m_dark.m_failed || ( m_dark2.m_enabled && m_dark2.m_failed ) ||
+           ( m_dark3.m_enabled && m_dark3.m_failed ) || ( m_dark4.m_enabled && m_dark4.m_failed );
+}
+
+inline bool shmimIntegrator::darkFrame::matches( const imageInfo &source ) const
+{
+    return m_set && m_info.m_width == source.m_width && m_info.m_height == source.m_height;
 }
 
 inline int shmimIntegrator::allocate( const dev::shmimT &tag )
@@ -708,68 +939,107 @@ inline int shmimIntegrator::allocate( const dev::shmimT &tag )
     m_source       = describeImage( shmimMonitorT::m_width, shmimMonitorT::m_height, shmimMonitorT::m_dataType );
     m_sourceFailed = !m_source.m_pixels;
     if( m_sourceFailed )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, "invalid source geometry or datatype" } );
+    }
+
+    m_staged.resize( m_source.m_bytes );
+
     return 0;
 }
 
 inline int shmimIntegrator::processImage( void *source, const dev::shmimT &tag )
 {
     static_cast<void>( tag );
-    imageT                       saved;
-    std::string                  savedState;
     std::unique_lock<std::mutex> lock( m_imageMutex );
     if( m_stopping || !m_running || !m_prepared || m_activeGeneration != m_generation || !m_source.m_pixels )
+    {
         return 0;
+    }
     if( !source )
+    {
         return -1;
+    }
+
+    // Read the source once and convert from the private copy, see m_staged
+    memcpy( m_staged.data(), source, m_staged.size() );
+    source = m_staged.data();
 
     if( m_activeUpdate == 0 )
     {
         if( m_updated || m_inFlight )
+        {
             return 0;
+        }
         if( m_sinceUpdate == 0 )
+        {
             m_avgImage.setZero();
-        for( size_t n = 0; n < m_source.m_pixels; ++n )
-            m_avgImage.data()[n] += m_source.m_pixget( source, n );
+        }
+        m_source.m_addFrame( m_avgImage.data(), source, m_source.m_pixels );
         if( ++m_sinceUpdate < m_activeAverage )
+        {
             return 0;
+        }
     }
     else
     {
-        realT *data = m_accumImages.image( m_currImage ).data();
-        for( size_t n = 0; n < m_source.m_pixels; ++n )
-            data[n] = m_source.m_pixget( source, n );
+        m_source.m_setFrame( m_accumImages.image( m_currImage ).data(), source, m_source.m_pixels );
         m_currImage = ( m_currImage + 1 ) % m_activeAverage;
         if( m_nprocessed < m_activeAverage )
+        {
             ++m_nprocessed;
+        }
         if( m_nprocessed < m_activeAverage )
+        {
             return 0;
+        }
         // Saturation preserves cadence when the output consumer is stalled.
         if( m_sinceUpdate < m_activeUpdate )
+        {
             ++m_sinceUpdate;
+        }
         if( m_sinceUpdate < m_activeUpdate || m_updated || m_inFlight )
+        {
             return 0;
+        }
         m_avgImage.setZero();
         for( unsigned plane = 0; plane < m_activeAverage; ++plane )
         {
             const realT *data = m_accumImages.image( plane ).data();
             for( size_t n = 0; n < m_source.m_pixels; ++n )
+            {
                 m_avgImage.data()[n] += data[n];
+            }
         }
     }
 
     m_avgImage /= m_activeAverage;
-    bool firstDark =
-        m_dark.m_set && m_dark.m_info.m_width == m_source.m_width && m_dark.m_info.m_height == m_source.m_height;
-    // Preserve the existing first-dark-only policy for moving averages.
-    bool secondDark = m_activeUpdate == 0 && m_dark2.m_set && m_dark2.m_info.m_width == m_source.m_width &&
-                      m_dark2.m_info.m_height == m_source.m_height;
+    bool firstDark  = m_dark.matches( m_source );
+    bool secondDark = m_activeUpdate == 0 && m_dark2.m_enabled && m_dark2.matches( m_source );
+
     if( firstDark && secondDark )
+    {
         m_avgImage -= m_dark.m_image + m_dark2.m_image;
+    }
     else if( firstDark )
+    {
         m_avgImage -= m_dark.m_image;
+    }
     else if( secondDark )
+    {
         m_avgImage -= m_dark2.m_image;
+    }
+
+    if( m_activeUpdate == 0 )
+    {
+        for( const auto *dark : { &m_dark3, &m_dark4 } )
+        {
+            if( dark->m_enabled && dark->matches( m_source ) )
+            {
+                m_avgImage -= dark->m_image;
+            }
+        }
+    }
 
     m_updated     = true;
     m_sinceUpdate = 0;
@@ -782,27 +1052,37 @@ inline int shmimIntegrator::processImage( void *source, const dev::shmimT &tag )
             m_imageValid = !m_stateStringChanged && m_stateStringValid && m_stateStringValidOnStart;
             if( m_imageValid )
             {
-                saved      = m_avgImage;
-                savedState = m_stateString;
+                imageT      saved      = m_avgImage;
+                std::string savedState = m_stateString;
+                std::string darkSuffix = savedDarkSuffix();
+
+                lock.unlock();
+                return saveImage( saved, savedState, darkSuffix );
             }
         }
     }
-    lock.unlock();
-    if( saved.size() )
-        return saveImage( saved, savedState );
+
     return 0;
 }
 
 inline int shmimIntegrator::allocateDark( darkFrame &dark, uint32_t width, uint32_t height, uint8_t type )
 {
     std::lock_guard<std::mutex> lock( m_imageMutex );
-    requestReconfigure();
+
+    if( dark.m_enabled )
+    {
+        requestReconfigure();
+    }
+
     dark.m_failed  = true;
     dark.m_set     = false;
     dark.m_info    = {};
     imageInfo info = describeImage( width, height, type );
     if( !info.m_pixels )
-        return log<software_error, -1>( { __FILE__, __LINE__, "invalid dark geometry or datatype" } );
+    {
+        log<software_error>( { __FILE__, __LINE__, "invalid dark geometry or datatype" } );
+        return dark.m_enabled ? -1 : 0;
+    }
     try
     {
         imageT image( width, height );
@@ -813,7 +1093,8 @@ inline int shmimIntegrator::allocateDark( darkFrame &dark, uint32_t width, uint3
     }
     catch( const std::exception &error )
     {
-        return log<software_error, -1>( { __FILE__, __LINE__, error.what() } );
+        log<software_error>( { __FILE__, __LINE__, error.what() } );
+        return dark.m_enabled ? -1 : 0;
     }
     return 0;
 }
@@ -822,11 +1103,14 @@ inline int shmimIntegrator::processDark( darkFrame &dark, void *source )
 {
     std::lock_guard<std::mutex> lock( m_imageMutex );
     if( m_stopping )
+    {
         return 0;
+    }
     if( !source || !dark.m_info.m_pixels )
-        return -1;
-    for( size_t n = 0; n < dark.m_info.m_pixels; ++n )
-        dark.m_image.data()[n] = dark.m_info.m_pixget( source, n );
+    {
+        return dark.m_enabled ? -1 : 0;
+    }
+    dark.m_info.m_setFrame( dark.m_image.data(), source, dark.m_info.m_pixels );
     dark.m_set = true;
     return 0;
 }
@@ -855,14 +1139,94 @@ inline int shmimIntegrator::processImage( void *source, const dark2ShmimT &tag )
     return processDark( m_dark2, source );
 }
 
+inline int shmimIntegrator::allocate( const dark3ShmimT &tag )
+{
+    static_cast<void>( tag );
+    return allocateDark( m_dark3, dark3MonitorT::m_width, dark3MonitorT::m_height, dark3MonitorT::m_dataType );
+}
+
+inline int shmimIntegrator::processImage( void *source, const dark3ShmimT &tag )
+{
+    static_cast<void>( tag );
+    return processDark( m_dark3, source );
+}
+
+inline int shmimIntegrator::allocate( const dark4ShmimT &tag )
+{
+    static_cast<void>( tag );
+    return allocateDark( m_dark4, dark4MonitorT::m_width, dark4MonitorT::m_height, dark4MonitorT::m_dataType );
+}
+
+inline int shmimIntegrator::processImage( void *source, const dark4ShmimT &tag )
+{
+    static_cast<void>( tag );
+    return processDark( m_dark4, source );
+}
+
+inline int shmimIntegrator::registerDarkSwitches()
+{
+    auto registerSwitch = [this]( const std::string                 &stream,
+                                  unsigned                           darkNumber,
+                                  pcf::IndiProperty                 &property,
+                                  bool                               enabled,
+                                  decltype( indiCallBack::callBack ) callback )
+    {
+        if( stream.empty() )
+        {
+            return 0;
+        }
+
+        std::string number = std::to_string( darkNumber );
+        createStandardIndiToggleSw( property, "dark" + number + "_enable", "Subtract Dark " + number );
+        property["toggle"].setSwitchState( enabled ? pcf::IndiElement::On : pcf::IndiElement::Off );
+        property.setState( enabled ? INDI_OK : INDI_IDLE );
+        return registerIndiPropertyNew( property, callback );
+    };
+
+    if( registerSwitch( dark2MonitorT::shmimName(),
+                        2,
+                        m_indiP_dark2Enable,
+                        m_dark2.m_enabled,
+                        INDI_NEWCALLBACK( m_indiP_dark2Enable ) ) < 0 ||
+        registerSwitch( dark3MonitorT::shmimName(),
+                        3,
+                        m_indiP_dark3Enable,
+                        m_dark3.m_enabled,
+                        INDI_NEWCALLBACK( m_indiP_dark3Enable ) ) < 0 ||
+        registerSwitch( dark4MonitorT::shmimName(),
+                        4,
+                        m_indiP_dark4Enable,
+                        m_dark4.m_enabled,
+                        INDI_NEWCALLBACK( m_indiP_dark4Enable ) ) < 0 )
+    {
+        return -1;
+    }
+
+    return 0;
+}
+
+inline std::string shmimIntegrator::savedDarkSuffix() const
+{
+    // Keep existing filenames for settings that leave dark2 enabled.
+    if( m_dark2.m_enabled && m_dark3.m_enabled && m_dark4.m_enabled )
+    {
+        return {};
+    }
+
+    return std::format( "__D{}{:d}{:d}", m_dark2.m_enabled ? "" : "0", m_dark3.m_enabled, m_dark4.m_enabled );
+}
+
 inline int shmimIntegrator::findMatchingDark()
 {
     std::string stateString;
+    std::string darkSuffix;
     uint64_t    generation, revision;
-    { // mutex scope
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         if( m_stopping || m_running || !m_fileSaver || !m_stateStringChanged )
+        {
             return 0;
+        }
         if( !m_stateStringValid )
         {
             m_imageValid         = false;
@@ -870,6 +1234,7 @@ inline int shmimIntegrator::findMatchingDark()
             return 0;
         }
         stateString = m_stateString;
+        darkSuffix  = savedDarkSuffix();
         generation  = m_generation;
         revision    = m_stateRevision;
     }
@@ -877,8 +1242,10 @@ inline int shmimIntegrator::findMatchingDark()
     std::vector<std::string> names;
     mx::error_t              error = mx::ioutils::getFileNames( names, m_fileSaveDir, m_configName, "", ".fits" );
     if( error != mx::error_t::noerror )
+    {
         return log<text_log, -1>( std::string( "Could not list saved averages: " ) + mx::errorMessage( error ),
                                   logPrio::LOG_ERROR );
+    }
 
     // Filenames are sorted oldest first; keep the existing newest-match policy.
     for( auto name = names.rbegin(); name != names.rend(); ++name )
@@ -887,11 +1254,22 @@ inline int shmimIntegrator::findMatchingDark()
         size_t      begin = m_configName.size() + 1;
         size_t      end   = stem.find( "__T" );
         if( end == std::string::npos || end < begin + 2 || stem.substr( begin, end - begin ) != stateString )
+        {
             continue;
+        }
+
+        size_t suffix = stem.find( "__D", end + 3 );
+        if( stem.substr( std::min( suffix, stem.size() ) ) != darkSuffix )
+        {
+            continue;
+        }
+
         imageT                    image;
         mx::fits::fitsFile<realT> file;
         if( file.read( image, *name ) != mx::error_t::noerror )
+        {
             return log<software_error, -1>( { __FILE__, __LINE__, "could not read saved average" } );
+        }
         return installSavedImage( image, generation, revision );
     }
 
@@ -907,11 +1285,15 @@ inline int shmimIntegrator::findMatchingDark()
 inline int shmimIntegrator::installSavedImage( imageT &image, uint64_t generation, uint64_t revision )
 {
     std::lock_guard<std::mutex> lock( m_imageMutex );
-    if( m_stopping || m_running || m_sourceFailed || m_dark.m_failed || m_dark2.m_failed ||
-        generation != m_generation || revision != m_stateRevision || !m_stateStringValid )
+    if( m_stopping || m_running || inputFailed() || generation != m_generation || revision != m_stateRevision ||
+        !m_stateStringValid )
+    {
         return 0;
+    }
     if( image.rows() <= 0 || image.cols() <= 0 || image.rows() > std::numeric_limits<int>::max() / image.cols() )
+    {
         return -1;
+    }
     if( m_source.m_pixels && ( image.rows() != m_source.m_width || image.cols() != m_source.m_height ) )
     {
         m_imageValid         = false;
@@ -927,22 +1309,31 @@ inline int shmimIntegrator::installSavedImage( imageT &image, uint64_t generatio
     return 0;
 }
 
-inline int shmimIntegrator::saveImage( const imageT &image, const std::string &stateString )
+inline int
+shmimIntegrator::saveImage( const imageT &image, const std::string &stateString, const std::string &darkSuffix )
 {
     timespec timestamp;
     if( clock_gettime( CLOCK_REALTIME, &timestamp ) < 0 )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, errno, "clock_gettime" } );
+    }
     tm utc;
     if( !gmtime_r( &timestamp.tv_sec, &utc ) )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, errno, "gmtime_r" } );
+    }
     char timeString[32];
     if( strftime( timeString, sizeof( timeString ), "%Y%m%d%H%M%S", &utc ) == 0 )
+    {
         return -1;
+    }
     std::string name = m_fileSaveDir + "/" + m_configName + "_" + stateString + "__T" + timeString +
-                       std::format( "{:09d}", timestamp.tv_nsec ) + ".fits";
+                       std::format( "{:09d}", timestamp.tv_nsec ) + darkSuffix + ".fits";
     mx::fits::fitsFile<realT> file;
     if( file.write( name, image ) != mx::error_t::noerror )
+    {
         return log<software_error, -1>( { __FILE__, __LINE__, "could not write saved average" } );
+    }
     log<text_log>( "Wrote " + name );
     return 0;
 }
@@ -950,35 +1341,46 @@ inline int shmimIntegrator::saveImage( const imageT &image, const std::string &s
 inline int shmimIntegrator::configureAcquisition()
 {
     std::lock_guard<std::mutex> lock( m_imageMutex );
-    if( m_stopping || m_claimed || m_sourceFailed || m_dark.m_failed || m_dark2.m_failed ||
-        ( !m_source.m_pixels && !m_savedImage ) )
+    if( m_stopping || m_claimed || inputFailed() || ( !m_source.m_pixels && !m_savedImage ) )
+    {
         return -1;
+    }
     if( !m_prepared )
     {
         unsigned average = m_nAverage;
         if( !mx::math::isFinite( m_avgTime ) || m_avgTime < 0 || !mx::math::isFinite( m_fps ) || m_fps < 0 )
+        {
             return -1;
+        }
         if( m_avgTime > 0 )
         {
             if( m_fps > 0 )
             {
                 double count = double( m_avgTime ) * m_fps;
                 if( count > std::numeric_limits<unsigned>::max() )
+                {
                     return -1;
+                }
                 average = count < 1 ? 1 : static_cast<unsigned>( count );
             }
             else
+            {
                 average = m_nAverageDefault;
+            }
         }
         if( average == 0 || ( m_nUpdate && m_source.m_pixels > size_t( std::numeric_limits<int>::max() ) / average ) )
+        {
             return log<software_error, -1>( { __FILE__, __LINE__, "invalid averaging buffer size" } );
+        }
         try
         {
             if( !m_savedImage )
             {
                 mx::improc::eigenCube<realT> history;
                 if( m_nUpdate )
+                {
                     history.resize( m_source.m_width, m_source.m_height, average );
+                }
                 imageT image( m_source.m_width, m_source.m_height );
                 image.setZero();
                 // Commit only after every allocation succeeds.
@@ -987,7 +1389,9 @@ inline int shmimIntegrator::configureAcquisition()
                 m_avgImage    = std::move( image );
             }
             else
+            {
                 m_claimedImage.resize( m_avgImage.rows(), m_avgImage.cols() );
+            }
         }
         catch( const std::exception &error )
         {
@@ -1009,7 +1413,9 @@ inline float shmimIntegrator::fps()
 {
     std::lock_guard<std::mutex> lock( m_imageMutex );
     if( m_fps > 0 && m_nAverage > 0 && ( m_running || m_continuous ) )
+    {
         return m_fps / m_nAverage;
+    }
     return 1.0;
 }
 
@@ -1017,7 +1423,9 @@ inline int shmimIntegrator::startAcquisition()
 {
     std::lock_guard<std::mutex> lock( m_imageMutex );
     if( m_stopping || !m_prepared || m_configuredGeneration != m_generation )
+    {
         return -1;
+    }
     m_activeGeneration = m_configuredGeneration;
     return 0;
 }
@@ -1027,9 +1435,14 @@ inline int shmimIntegrator::acquireAndCheckValid()
     std::unique_lock<std::mutex> lock( m_imageMutex );
     m_imageCondition.wait_for( lock,
                                std::chrono::seconds( 1 ),
-                               [this]() { return m_stopping || m_activeGeneration != m_generation || m_updated; } );
+                               [this]()
+                               {
+                                   return m_stopping || m_activeGeneration != m_generation || m_updated;
+                               } );
     if( m_stopping )
+    {
         return -1;
+    }
     if( m_activeGeneration != m_generation || !m_prepared )
     {
         // This base flag is written only by the output worker in this app.
@@ -1037,9 +1450,13 @@ inline int shmimIntegrator::acquireAndCheckValid()
         return 1;
     }
     if( !m_updated || m_claimed )
+    {
         return 1;
+    }
     if( clock_gettime( CLOCK_REALTIME, &m_currImageTimestamp ) < 0 )
+    {
         return -1;
+    }
     m_claimedImage = m_avgImage;
     m_claimed      = true;
     m_inFlight     = true;
@@ -1054,7 +1471,9 @@ inline int shmimIntegrator::loadImageIntoStream( void *destination )
     {
         // The base sets write before calling us and does not clear it on failure.
         if( frameGrabberT::m_imageStream )
+        {
             frameGrabberT::m_imageStream->md->write = 0;
+        }
         std::lock_guard<std::mutex> lock( m_imageMutex );
         m_inFlight = false;
         m_claimed  = false;
@@ -1085,16 +1504,22 @@ INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_nAverage )( const pcf::IndiPrope
     std::lock_guard<std::mutex> indiLock( m_indiMutex );
     INDI_VALIDATE_CALLBACK_PROPS( m_indiP_nAverage, ipRecv );
     if( ipRecv.getType() != pcf::IndiProperty::Number || !( ipRecv.find( "target" ) || ipRecv.find( "current" ) ) )
+    {
         return -1;
+    }
     double target;
     if( !readNumber( ipRecv[ipRecv.find( "target" ) ? "target" : "current"], target ) || target < 1 ||
         target > std::numeric_limits<unsigned>::max() || std::floor( target ) != target )
+    {
         return -1;
-    { // mutex scope
+    }
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         m_nAverage = static_cast<unsigned>( target );
         if( m_avgTime > 0 && m_fps > 0 )
+        {
             m_avgTime = m_nAverage / m_fps;
+        }
         requestReconfigure();
     }
     updateIntegratorINDI();
@@ -1107,12 +1532,16 @@ INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_avgTime )( const pcf::IndiProper
     std::lock_guard<std::mutex> indiLock( m_indiMutex );
     INDI_VALIDATE_CALLBACK_PROPS( m_indiP_avgTime, ipRecv );
     if( ipRecv.getType() != pcf::IndiProperty::Number || !( ipRecv.find( "target" ) || ipRecv.find( "current" ) ) )
+    {
         return -1;
+    }
     double target;
     if( !readNumber( ipRecv[ipRecv.find( "target" ) ? "target" : "current"], target ) || target < 0 ||
         target > std::numeric_limits<float>::max() )
+    {
         return -1;
-    { // mutex scope
+    }
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         m_avgTime = target;
         requestReconfigure();
@@ -1127,12 +1556,16 @@ INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_nUpdate )( const pcf::IndiProper
     std::lock_guard<std::mutex> indiLock( m_indiMutex );
     INDI_VALIDATE_CALLBACK_PROPS( m_indiP_nUpdate, ipRecv );
     if( ipRecv.getType() != pcf::IndiProperty::Number || !( ipRecv.find( "target" ) || ipRecv.find( "current" ) ) )
+    {
         return -1;
+    }
     double target;
     if( !readNumber( ipRecv[ipRecv.find( "target" ) ? "target" : "current"], target ) || target < 0 ||
         target > std::numeric_limits<unsigned>::max() || std::floor( target ) != target )
+    {
         return -1;
-    { // mutex scope
+    }
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         m_nUpdate = static_cast<unsigned>( target );
         requestReconfigure();
@@ -1147,27 +1580,84 @@ INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_startAveraging )( const pcf::Ind
     std::lock_guard<std::mutex> indiLock( m_indiMutex );
     INDI_VALIDATE_CALLBACK_PROPS( m_indiP_startAveraging, ipRecv );
     if( !ipRecv.find( "toggle" ) )
+    {
         return 0;
+    }
     auto value = ipRecv["toggle"].getSwitchState();
     if( value != pcf::IndiElement::On && value != pcf::IndiElement::Off )
+    {
         return 0;
-    { // mutex scope
+    }
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         ++m_stateRevision;
         if( value == pcf::IndiElement::On )
         {
             if( !m_running )
+            {
                 requestReconfigure();
+            }
             if( m_fileSaver && !m_continuous )
+            {
                 m_stateStringChanged = false;
+            }
             m_stateStringValidOnStart = m_stateStringValid;
             m_running                 = true;
         }
         else
+        {
             m_running = false;
+        }
     }
     updateIntegratorINDI();
     return 0;
+}
+
+inline int
+shmimIntegrator::setDarkEnabled( darkFrame &dark, pcf::IndiProperty &property, const pcf::IndiProperty &request )
+{
+    std::lock_guard<std::mutex> indiLock( m_indiMutex );
+    INDI_VALIDATE_CALLBACK_PROPS( property, request );
+    if( request.getType() != pcf::IndiProperty::Switch || !request.find( "toggle" ) )
+    {
+        return -1;
+    }
+
+    auto value = request["toggle"].getSwitchState();
+    if( value != pcf::IndiElement::On && value != pcf::IndiElement::Off )
+    {
+        return -1;
+    }
+
+    bool enabled = value == pcf::IndiElement::On;
+    { //mutex scope
+        std::lock_guard<std::mutex> lock( m_imageMutex );
+        if( m_stopping || dark.m_enabled == enabled )
+        {
+            return 0;
+        }
+
+        dark.m_enabled = enabled;
+        requestReconfigure();
+    }
+
+    updateSwitchIfChanged( property, "toggle", value, enabled ? INDI_OK : INDI_IDLE );
+    return 0;
+}
+
+INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_dark2Enable )( const pcf::IndiProperty &ipRecv )
+{
+    return setDarkEnabled( m_dark2, m_indiP_dark2Enable, ipRecv );
+}
+
+INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_dark3Enable )( const pcf::IndiProperty &ipRecv )
+{
+    return setDarkEnabled( m_dark3, m_indiP_dark3Enable, ipRecv );
+}
+
+INDI_NEWCALLBACK_DEFN( shmimIntegrator, m_indiP_dark4Enable )( const pcf::IndiProperty &ipRecv )
+{
+    return setDarkEnabled( m_dark4, m_indiP_dark4Enable, ipRecv );
 }
 
 INDI_SETCALLBACK_DEFN( shmimIntegrator, m_indiP_fpsSource )( const pcf::IndiProperty &ipRecv )
@@ -1175,11 +1665,15 @@ INDI_SETCALLBACK_DEFN( shmimIntegrator, m_indiP_fpsSource )( const pcf::IndiProp
     std::lock_guard<std::mutex> indiLock( m_indiMutex );
     INDI_VALIDATE_CALLBACK_PROPS( m_indiP_fpsSource, ipRecv );
     if( !ipRecv.find( "current" ) )
+    {
         return 0;
+    }
     double value;
     if( !readNumber( ipRecv["current"], value ) || value < 0 || value > std::numeric_limits<float>::max() )
+    {
         return -1;
-    { // mutex scope
+    }
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         if( static_cast<float>( value ) != m_fps )
         {
@@ -1194,7 +1688,7 @@ INDI_SETCALLBACK_DEFN( shmimIntegrator, m_indiP_stateSource )( const pcf::IndiPr
 {
     std::lock_guard<std::mutex> indiLock( m_indiMutex );
     INDI_VALIDATE_CALLBACK_PROPS( m_indiP_stateSource, ipRecv );
-    { // mutex scope
+    { //mutex scope
         std::lock_guard<std::mutex> lock( m_imageMutex );
         bool                        changed = false;
         if( ipRecv.find( "valid" ) )
@@ -1216,7 +1710,9 @@ INDI_SETCALLBACK_DEFN( shmimIntegrator, m_indiP_stateSource )( const pcf::IndiPr
             m_stateStringChanged = true;
             // An old saved image that has not been claimed must not be newly published.
             if( m_savedImage )
+            {
                 requestReconfigure();
+            }
         }
     }
     updateIntegratorINDI();
