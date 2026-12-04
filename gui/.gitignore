@@ -1,6 +1,7 @@
 # Qt/qmake build products for gui/apps/* and gui/rtimv/plugins/*
 bin/
 moc/
+moc_*
 obj/
 res/
 ui/
