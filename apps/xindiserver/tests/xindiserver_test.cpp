@@ -755,13 +755,9 @@ TEST_CASE( "xindiserver processes indiserver output lines", "[xindiserver]" )
 
     SECTION( "fatal errors are critical, everything else is informational" )
     {
-        REQUIRE( xindiserver::isLogPriority( "Driver tSS:  (xindidriver): failed to lock /opt/x" ) ==
-                 logPrio::LOG_CRITICAL );
         REQUIRE( xindiserver::isLogPriority( "bind: Address already in use" ) == logPrio::LOG_CRITICAL );
         REQUIRE( xindiserver::isLogPriority( "WARNING Driver x@h: remote indiserver" ) == logPrio::LOG_WARNING );
 
-        REQUIRE( xindiserver::isLogPriority( "failed to lock" ) == logPrio::LOG_INFO ); // only from xindidriver
-        REQUIRE( xindiserver::isLogPriority( "Driver tSS:  (xindidriver): starting with x" ) == logPrio::LOG_INFO );
         REQUIRE( xindiserver::isLogPriority( "Driver tSS: flushed 0 bytes" ) == logPrio::LOG_INFO );
         REQUIRE( xindiserver::isLogPriority( "" ) == logPrio::LOG_INFO );
     }

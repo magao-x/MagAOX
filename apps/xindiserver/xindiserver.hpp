@@ -249,8 +249,8 @@ public:
    );
 
    /// Get the log priority for a line from indiserver
-   /** Fatal errors from xindidriver ("failed to lock") and indiserver ("bind: Address already in use") are
-     * critical, everything else is informational.
+   /** A fatal error from indiserver ("bind: Address already in use") is critical, its warnings are warnings, and
+     * everything else is informational.
      */
    static logPrioT isLogPriority( const std::string &line /**< [in] the line from indiserver */ );
 
@@ -909,14 +909,7 @@ void xindiserver::extractISLines( std::string &pending, const char *data, size_t
 inline
 logPrioT xindiserver::isLogPriority( const std::string &line )
 {
-   if(line.find("xindidriver") != std::string::npos) //Errors from xindidriver
-   {
-      if(line.find("failed to lock") != std::string::npos)
-      {
-         return logPrio::LOG_CRITICAL;
-      }
-   }
-   else if(line.find("bind: Address already in use") != std::string::npos) //Errors from indiserver
+   if(line.find("bind: Address already in use") != std::string::npos) //Errors from indiserver
    {
       return logPrio::LOG_CRITICAL;
    }
