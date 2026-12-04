@@ -120,8 +120,11 @@ def copy_file_if_needed(src, dest, dry_run):
     else:
         log.debug(f"Would have copied {src} to {dest}")
 
+# SMB/CIFS stores timestamps in 100 ns units, so nanosecond mtimes get truncated on copy
+MTIME_TOLERANCE_NS = 100
+
 def verify_file(src, dest, dry_run):
-    props = ('st_mode', 'st_uid', 'st_gid', 'st_size', 'st_mtime', 'st_mtime_ns')
+    props = ('st_mode', 'st_uid', 'st_gid', 'st_size')
     ruid, euid, _ = os.getresuid()
     src_stat = src.stat()
     log.debug(f"{src=} {src_stat}")
@@ -132,10 +135,13 @@ def verify_file(src, dest, dry_run):
         log.debug(f"{dest=} {dest_stat}")
         for prop in props:
             if getattr(src_stat, prop) != getattr(dest_stat, prop):
-                log.warning(f"Mismatch on {prop} between {src} and {dest}")
+                log.warning(f"Mismatch on {prop} between {src} and {dest}: {getattr(src_stat, prop)} != {getattr(dest_stat, prop)}")
                 return False
+        if abs(src_stat.st_mtime_ns - dest_stat.st_mtime_ns) >= MTIME_TOLERANCE_NS:
+            log.warning(f"Mismatch on st_mtime_ns between {src} and {dest}: {src_stat.st_mtime_ns} != {dest_stat.st_mtime_ns}")
+            return False
     else:
-        log.debug(f"Would have verified that {src} and {dest} have identical metadata for {props}")
+        log.debug(f"Would have verified that {src} and {dest} have identical metadata for {props} and st_mtime_ns within {MTIME_TOLERANCE_NS} ns")
     return True
 
 def same_filesystem(src: pathlib.Path, dest: pathlib.Path) -> bool:
