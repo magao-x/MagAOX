@@ -192,10 +192,10 @@ def make_parent_dirs(parent: pathlib.Path, dry_run: bool):
         log.debug(f"Made dir {parent}")
     PARENT_DIRS.add(parent_path_str)
 
-def _recursive_organize_dir(role: str, data_kind: str, src_dir: pathlib.Path, dest_root: pathlib.Path, dry_run: bool):
+def _recursive_organize_dir(role: str, data_kind: str, src_dir: pathlib.Path, dest_root: pathlib.Path, dry_run: bool, move_originals: bool):
     for child in src_dir.glob('*'):
         if child.is_dir():
-            _recursive_organize_dir(role, data_kind, child, dest_root, dry_run)
+            _recursive_organize_dir(role, data_kind, child, dest_root, dry_run, move_originals)
             continue
         else:
             try:
@@ -208,19 +208,19 @@ def _recursive_organize_dir(role: str, data_kind: str, src_dir: pathlib.Path, de
                 log.warning(f"Skip   {child} because it is already at its destination {new_target}")
                 continue
             make_parent_dirs(new_target.parent, dry_run)
-            if same_filesystem(child, new_target):
+            if move_originals and same_filesystem(child, new_target):
                 rename_file(child, new_target, dry_run)
                 continue
             copy_file_if_needed(child, new_target, dry_run)
             if not verify_file(child, new_target, dry_run):
                 raise RuntimeError(f"Differing file metadata for {child} and {new_target}")
-            else:
+            if move_originals:
                 remove_file(child, dry_run)
 
-def organize_store(role: str, logs_root: pathlib.Path, rawimages_root: pathlib.Path, telem_root: pathlib.Path, destination_semesters_root: pathlib.Path, dry_run: bool):
-    _recursive_organize_dir(role, 'logs', logs_root, destination_semesters_root, dry_run)
-    _recursive_organize_dir(role, 'rawimages', rawimages_root, destination_semesters_root, dry_run)
-    _recursive_organize_dir(role, 'telem', telem_root, destination_semesters_root, dry_run)
+def organize_store(role: str, logs_root: pathlib.Path, rawimages_root: pathlib.Path, telem_root: pathlib.Path, destination_semesters_root: pathlib.Path, dry_run: bool, move_originals: bool):
+    _recursive_organize_dir(role, 'logs', logs_root, destination_semesters_root, dry_run, move_originals)
+    _recursive_organize_dir(role, 'rawimages', rawimages_root, destination_semesters_root, dry_run, move_originals)
+    _recursive_organize_dir(role, 'telem', telem_root, destination_semesters_root, dry_run, move_originals)
 
 
 def main(args):
@@ -239,7 +239,7 @@ def main(args):
             raise RuntimeError(f"Destination {destination_semesters_root} must not be (or be inside) source {d}")
     if not dry_run:
         mkdir_and_chown(destination_semesters_root, dry_run)
-    log.debug(f"Organizing ({dry_run=})")
+    log.debug(f"Organizing ({dry_run=} {args.move_originals=})")
     organize_store(
         args.ROLE,
         logs_root,
@@ -247,6 +247,7 @@ def main(args):
         telem_root,
         destination_semesters_root,
         dry_run,
+        args.move_originals,
     )
     return 0
 
@@ -259,6 +260,6 @@ if __name__ == "__main__":
     parser.add_argument('TELEM_ROOT', type=pathlib.Path)
     parser.add_argument('DESTINATION_SEMESTERS_ROOT', type=pathlib.Path)
     parser.add_argument('--apply-changes', action='store_true')
+    parser.add_argument('--move-originals', action='store_true', help="Rename (same filesystem) or copy, verify, and remove (different filesystem) the originals instead of only copying them")
     args = parser.parse_args()
-    dry_run = not args.apply_changes
     sys.exit(main(args))
