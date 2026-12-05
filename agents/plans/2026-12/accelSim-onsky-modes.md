@@ -40,10 +40,16 @@ Data: acc000 at 8 kHz averaged to 2 kHz, FLOWFS cross-correlation image motion a
 A 120 s model run with `acc000.conf` reproduces each line's ACC RMS and optical RMS within ~10%, consistent with the
 scatter of such narrow lines over that length.
 
+## ACC noise floor
+
+`sensor.noisePSD=1.9e-6` (m/s^2)^2/Hz per axis: median ACC PSD in line-free bands of the 08:03, 08:15 and 08:17 AF Lep
+and 08:57 Sirius runs is 1.4-2.2e-6 below 100 Hz (both axes) and 2.4-3.1e-6 at 600-1000 Hz. White noise averaged
+4:1 to 2 kHz keeps its PSD, and a 120 s model run gives 1.9-2.2e-6 below 100 Hz and 55 mm/s^2 RMS per axis over
+1-1000 Hz (on sky 57 mm/s^2).
+
 ## Open items
 
 - Validate in the lab: close the integrator (gain 0.5) on the injected disturbance and compare the FLOWFS PSD and the
   ACC/FLOWFS coherence with the on-sky runs; adjust couplings if the integrator model is off near 55-60 Hz.
-- `sensor.noisePSD` is not fitted; the on-sky flat ACC floor is about 2e-6 (m/s^2)^2/Hz per axis (sim: 1e-8).
 - Optical lines without ACC coherence (40, 49, 191 Hz in FLOWFS) are not modeled.
 - The app-level `[modes]` parsing test needs flatlogs and was not run on macOS; the model tests pass.

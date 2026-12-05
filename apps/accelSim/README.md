@@ -546,8 +546,15 @@ These values give about 15 mas RMS per axis of open-loop optical tip/tilt at
 58.6 Hz and 16 mas at 28.6 Hz. They depend on the approximate integrator
 model, so they should be checked by closing the integrator in the lab on the
 injected disturbance and comparing the FLOWFS PSD and ACC/FLOWFS coherence with
-the on-sky runs. The ACC noise floor (`sensor.noisePSD`) is not yet fitted: on
-sky the flat ACC floor is about 2e-6 (m/s^2)^2/Hz per axis.
+the on-sky runs.
+
+`sensor.noisePSD=1.9e-6` (m/s^2)^2/Hz is the flat on-sky ACC floor per axis
+below 100 Hz, 1.8–2.0e-6 in every AF Lep and Sirius run and on both axes; it
+rises to about 2.5e-6 above 600 Hz. Averaging four 8-kHz samples to 2 kHz
+keeps white noise at the same PSD, so the published 2-kHz floor matches the
+configured value. With this floor the simulated ACC is 55 mm/s^2 RMS per axis
+over 1–1000 Hz, against 57 mm/s^2 on sky. The floor is about 400 times the
+previous 1e-8, so the ACC lines now stand above it by the same margin as on sky.
 
 ### Optical coupling and independent optical disturbance (`[optical]`)
 
