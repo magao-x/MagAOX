@@ -5,6 +5,7 @@
 #ifndef stageStatus_hpp
 #define stageStatus_hpp
 
+#include <cmath>
 #include <cstdio>
 #include <QWidget>
 
@@ -17,6 +18,10 @@ namespace xqt
 {
 
 /// Stage-status summary widget with preset/filter selection support.
+/** A valid named selection takes precedence over the numeric position fallback.
+ * Missing numeric observations display as unavailable, while selection deletion
+ * preserves the independently observed device FSM and position.
+ */
 class stageStatus : public statusCombo
 {
     Q_OBJECT
@@ -24,6 +29,12 @@ class stageStatus : public statusCombo
   protected:
     /// Most recent numeric position used when no named preset is active.
     float m_position{ 0 };
+
+    /// Numeric property supplying the current position fallback.
+    std::string m_positionProperty;
+
+    /// Whether a finite position has been observed since invalidation.
+    bool m_positionValid{ false };
 
   public:
     /// Construct an unconfigured stage-status summary widget.
@@ -50,13 +61,20 @@ class stageStatus : public statusCombo
     /// Reset the widget for a disconnected stage controller.
     virtual void onDisconnect();
 
-    /// Handle deletion of a stage property used by this widget.
-    void handleDelProperty( const pcf::IndiProperty &ipRecv /**< [in] the property which has been deleted*/ );
+    /// Clear only the deleted position or selection without discarding independent observations.
+    void handleDelProperty(
+        const pcf::IndiProperty &ipRecv /**< [in] Deleted property; an empty name means the whole device.*/ );
+
+    /// Replace a position definition without retaining a missing current element.
+    void handleDefProperty( const pcf::IndiProperty &ipRecv /**< [in] Received definition. */ );
 
     /// Handle updates to the stage position and preset/filter properties.
-    void handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] the property which has changed*/ );
+    void handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] Received property definition or update.*/ );
 
   protected:
+    /// Allow commands only once the controller reports a live position state and a preset property.
+    bool selectionEnabled() const override;
+
     /// Return `true` when the property name is a selectable preset/filter switch.
     bool isSelectionProperty( const std::string &propertyName /**< [in] property name to test */ ) const;
 };
@@ -84,6 +102,10 @@ QString stageStatus::formatValue()
 {
     if( m_value == "" || m_value == "none" )
     {
+        if( !m_positionValid )
+        {
+            return "---";
+        }
         char pstr[64];
         snprintf( pstr, sizeof( pstr ), "%0.4f", m_position );
         return QString( pstr );
@@ -116,12 +138,36 @@ void stageStatus::onDisconnect()
     statusCombo::onDisconnect();
     m_property.clear();
     m_position = 0;
+    m_positionProperty.clear();
+    m_positionValid = false;
+}
+
+void stageStatus::handleDefProperty( const pcf::IndiProperty &ipRecv )
+{
+    if( ipRecv.getDevice() != m_device )
+    {
+        return;
+    }
+    if( ipRecv.getName() == "parked" )
+    {
+        statusCombo::handleDefProperty( ipRecv );
+        return;
+    }
+    if( ipRecv.getName() == "position" || ipRecv.getName() == "filter" )
+    {
+        m_positionProperty = ipRecv.getName();
+        m_positionValid    = false;
+        m_valChanged       = true;
+    }
+    handleSetProperty( ipRecv );
 }
 
 void stageStatus::handleSetProperty( const pcf::IndiProperty &ipRecv )
 {
     if( ipRecv.getDevice() != m_device )
+    {
         return;
+    }
 
     if( isSelectionProperty( ipRecv.getName() ) && ( m_property == "" || m_property == ipRecv.getName() ) )
     {
@@ -130,30 +176,43 @@ void stageStatus::handleSetProperty( const pcf::IndiProperty &ipRecv )
 
     if( ipRecv.getName() == "position" || ipRecv.getName() == "filter" )
     {
-        if( ipRecv.find( "current" ) )
+        if( ipRecv.find( "current" ) || ipRecv.getType() != pcf::IndiProperty::Number )
         {
-            float pos = ipRecv["current"].get<float>();
-            if( pos != m_position && ( m_value == "none" || m_value == "" ) )
+            bool  valid = false;
+            float pos   = 0;
+            if( ipRecv.getType() == pcf::IndiProperty::Number && ipRecv.find( "current" ) )
+            {
+                pos = QString::fromStdString( ipRecv["current"].get() ).toFloat( &valid );
+            }
+            valid = valid && std::isfinite( pos );
+            if( valid != m_positionValid || pos != m_position )
             {
                 m_valChanged = true;
-                m_position   = pos;
+            }
+            m_positionProperty = ipRecv.getName();
+            m_positionValid    = valid;
+            if( valid )
+            {
+                m_position = pos;
             }
         }
     }
 
-    statusCombo::handleSetProperty( ipRecv ); // always emit updateGUI
+    statusCombo::handleSetProperty( ipRecv );
 }
 
 void stageStatus::handleDelProperty( const pcf::IndiProperty &ipRecv )
 {
     if( ipRecv.getDevice() != m_device )
+    {
         return;
+    }
 
     bool clearSelectionProperty = ( ipRecv.getName() == m_property && isSelectionProperty( ipRecv.getName() ) );
 
-    if( ipRecv.getName() == "position" || ipRecv.getName() == "filter" )
+    if( !m_positionProperty.empty() && ipRecv.getName() == m_positionProperty )
     {
-        m_position = 0;
+        m_positionValid = false;
         if( m_value == "none" || m_value == "" )
         {
             m_valChanged = true;
@@ -166,11 +225,17 @@ void stageStatus::handleDelProperty( const pcf::IndiProperty &ipRecv )
     {
         m_property.clear();
     }
+    emit doUpdateGUI();
 }
 
 bool stageStatus::isSelectionProperty( const std::string &propertyName ) const
 {
     return ( propertyName == "presetName" || propertyName == "filterName" );
+}
+
+bool stageStatus::selectionEnabled() const
+{
+    return !m_property.empty() && ( m_fsmState == "READY" || m_fsmState == "OPERATING" );
 }
 
 } // namespace xqt

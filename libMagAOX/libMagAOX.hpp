@@ -14,6 +14,7 @@
 #include "app/indiMacros.hpp"
 #include "app/indiUtils.hpp"
 #include "app/semUtils.hpp"
+#include "app/framePoll.hpp"
 #include "app/stateCodes.hpp"
 #include "app/dev/semUtilsDerived.hpp"
 #include "app/dev/outletController.hpp"
@@ -54,6 +55,7 @@
 
 #include "sys/runCommand.hpp"
 #include "sys/thSetuid.hpp"
+#include "sys/sdNotify.hpp"
 
 //#define TTY_DEBUG
 

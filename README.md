@@ -38,9 +38,6 @@ These are defined in `libMagAOX/common/environment.hpp`.  They do not need to be
 
 - `MAGAOX_env_config`, the name of the environment variable holding the relative path to the config files.  Default = "MagAOX_CONFIG".
 
-- `INDIS_NAMED_FIFO_DIR`, the name of the environment variable holding the absolute path to indiSERVER<->XindiDRIVER named FIFOs.  Optional, no default
-  - As of 2022-05-23, this is only implemented in the **feature/named-pipes-consolidate-indiserver** branch
-
 #### 2.2 Default Values
 
 These are values which might be changed for different components. These are defined in `libMagAOX/common/defaults.hpp`.  They do not normally need to be changed, but these macros can be used to override relevant defaults.
@@ -111,6 +108,15 @@ To prevent linking against the Princeton Instruments PICam library, define `PICA
 #### Pylon
 To prevent linking against the Basler Pylon library, define `Pylon=false` in `local/common.mk`.  This will prevent building the `baslerCtrl` app.
 
+### 3.2 INDI Client Build
+
+On a machine which only needs to talk to MagAO-X over INDI, use
+```
+$ make client
+$ make client_install
+```
+to build and install the INDI utilities (`getINDI`, `setINDI`, `evalINDI`, etc.), `cursesINDI`, the rtimv plugins, and the GUIs.  No apps, log utilities, or `libMagAOX` are built.  The rtimv plugins and GUIs still require Qt5, qwt, rtimv, and mxlib.  As with a full build, which plugins and GUIs are built depends on `MAGAOX_ROLE`.  Use `make client_clean` to clean these components.
+
 ## 4 Software Install
 
 The software install process (from BIOS setup to building the MagAO-X software) is described in detail in [setup/README.md](setup/README.md). To the extent practicable, this is automated by the scripts in `setup/` that take over after CentOS is installed.
@@ -152,9 +158,8 @@ The code is more-or-less carefully documented with doxygen
 To-do items are listed in the above sections.  Also see the Todo page in the doxygen html.  Other misc. items below:
 
 - [] split base INDI off into separate repo, which will be the minimum someone needs to have INDI utils for interacting with MagAO-X without installing the whole tree.
-- [] create indiserver startup script which takes a list of drivers from a config file, creates symlinks to xindidriver as needed, and then starts indiserver itself.
 - [] start issue tracking
 - [] Brian T. Carcich, Ascending Node Technologies, starting ca. March, 2022:
   - [] make it possible to start and stop drivers and associated INDI protocol communications on-the-fly
-    - eliminate xindidriver intermediate pass-through processes
+    - [x] eliminate xindidriver intermediate pass-through processes: indiserver now runs FIFO drivers itself (`-F`)
   - See sub-directory 2022_ANT/ for more detail

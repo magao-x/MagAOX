@@ -1,0 +1,12 @@
+# Local overrides of the [systemd] directive allow list.
+# Edit this installed file in /etc/magaox/systemd-directives.local.txt to change what this host allows.
+#
+# xctrl checks the defaults, /etc/magaox/systemd-directives.txt, then /etc/magaox/systemd-directives.local.txt 
+# to see whether additional directives should be allowed or removed. 
+#
+# make install always replaces the default, systemd-directives.txt but .local is only created if it does not exist.
+
+[allowed]
+
+[disallowed]
+
