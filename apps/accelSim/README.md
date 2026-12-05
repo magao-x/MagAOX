@@ -774,6 +774,21 @@ The writable `optical_coupling` and `optical_amplitude` numbers adjust the DM
 optical disturbance at runtime; see "Optical coupling and independent optical
 disturbance" above.
 
+### Averaged publication (`accel.average`, INDI `average`)
+
+As mcp3208Ctrl's `accel.average`, `average` N (1–16, default 1) publishes each
+frame as the rounded mean of the ADC counts of N consecutive samples, so `acc000`
+runs at `fps/N`: 8 kHz averaged by 4 gives the on-sky 2 kHz stream of 4-sample
+means that loPredCtrlAcc's `accel_assisted_2k` uses with `acc_ratio` 1. The frame
+keeps the newest sample's timestamp, (N-1)/2 samples after the mean's centre, and
+an incomplete average is never published. Only publication changes: the model,
+its timeline, sampling and WFS phase lock, timing diagnostics and the DM
+injection still run at `fps`. `fps.current` stays the sampling rate; the
+framegrabber's rate (`fps()`, used for circular buffers and `fg_timing`) and the
+read-only `stream_fps.current` are `fps/N`. A changed `average` applies from the
+next frame. With `average` and `fps` published, loPredCtrlAccGUI offers its
+"ACC Assisted 2 kHz (8 kHz avg)" button for accelSim too.
+
 `channel_readout_us` measures simulation acquisition computation, not fictitious
 SPI hardware timing. In timer mode synchronization-only measurements are zero.
 `alpha` controls timing smoothing, never AR damping.

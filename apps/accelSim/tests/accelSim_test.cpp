@@ -46,6 +46,17 @@ TEST_CASE( "accelSim zero-output ADC calibration", "[accelSim][model][zero-outpu
     REQUIRE( value.m_adc == std::array<uint16_t, 2>{ 1729, 2381 } );
 }
 
+/** \brief Averaged frames publish the rounded mean of the summed counts, as mcp3208Ctrl.
+ * \ingroup accelSim_unit_test
+ */
+TEST_CASE( "accelSim averaged ADC counts", "[accelSim][model][average]" )
+{
+    REQUIRE( averageCounts( { 2048, 1000 }, 1 ) == std::array<uint16_t, 2>{ 2048, 1000 } );
+    REQUIRE( averageCounts( { 2048 * 4, 4095 * 4 }, 4 ) == std::array<uint16_t, 2>{ 2048, 4095 } );
+    REQUIRE( averageCounts( { 8193, 8194 }, 4 ) == std::array<uint16_t, 2>{ 2048, 2049 } ); // 2048.25, 2048.5 round.
+    REQUIRE( averageCounts( { 4095 * 16, 0 }, maxAverage ) == std::array<uint16_t, 2>{ 4095, 0 } );
+}
+
 /** \brief Every selected output is constant while pointing, noise, clamp counters and future RNG progression agree.
  * \ingroup accelSim_unit_test
  */
@@ -1452,6 +1463,16 @@ TEST_CASE( "accelSim configuration and INDI controls", "[accelSim][app]" )
     REQUIRE( app.m_alpha == 1 );
     REQUIRE( app.newCallBack_m_indiP_synchroDelay( update( "synchroDelay", -5 ) ) == 0 );
     REQUIRE( app.m_postDelay == -5 );
+    REQUIRE( app.m_average == 1 );
+    REQUIRE( app.newCallBack_m_indiP_average( update( "average", 4 ) ) == 0 );
+    REQUIRE( app.m_average == 4 );
+    REQUIRE( app.fps() == Approx( app.m_activeFps.load() / 4 ) );
+    REQUIRE( app.newCallBack_m_indiP_average( update( "average", 2.5 ) ) < 0 ); // Rejected, keeps 4.
+    REQUIRE( app.m_average == 4 );
+    REQUIRE( app.newCallBack_m_indiP_average( update( "average", 17 ) ) < 0 );
+    REQUIRE( app.m_average == 4 );
+    REQUIRE( app.newCallBack_m_indiP_average( update( "average", 1 ) ) == 0 );
+    REQUIRE( app.fps() == Approx( app.m_activeFps.load() ) );
     app.m_fpsDevice = "source";
     app.m_indiP_fpsSource.setName( "fps" );
     app.m_indiP_fpsSource.setDevice( "source" );
@@ -1476,6 +1497,7 @@ TEST_CASE( "accelSim configuration and INDI controls", "[accelSim][app]" )
     MagAOX::app::accelSim::newCallBack_m_indiP_numChannels;
     MagAOX::app::accelSim::newCallBack_m_indiP_alpha;
     MagAOX::app::accelSim::newCallBack_m_indiP_synchroDelay;
+    MagAOX::app::accelSim::newCallBack_m_indiP_average;
     MagAOX::app::accelSim::setCallBack_m_indiP_fpsSource;
     MagAOX::app::accelSim::setCallBack_m_indiP_numChannelsSource;
 #endif
@@ -1648,6 +1670,19 @@ TEST_CASE( "accelSim example configuration", "[accelSim][app]" )
     REQUIRE( app.m_prominentModes.size() == 2 );
     REQUIRE( app.m_model.m_modes.size() == 2 ); // modes.weakScale=0 omits the weak modes.
     REQUIRE( app.m_parameters.m_accelOnlyPoleRadii == std::vector<double>{ .9999, .999 } );
+    {
+        std::ofstream file( overrideFile );
+        file << "[accel]\naverage=4\n";
+    }
+    app.config.readConfig( overrideFile );
+    REQUIRE( app.loadConfigImpl( app.config ) == 0 );
+    REQUIRE( app.m_average == 4 );
+    {
+        std::ofstream file( overrideFile );
+        file << "[accel]\naverage=17\n";
+    }
+    app.config.readConfig( overrideFile );
+    REQUIRE( app.loadConfigImpl( app.config ) < 0 );
     REQUIRE( app.m_model.m_modes.front().m_spec.m_frequency == 28.6 );
     REQUIRE( app.m_model.m_modes.front().m_spec.m_opticalCoupling == .41 );
     {
@@ -1712,11 +1747,24 @@ TEST_CASE( "accelSim acquisition produces fresh timestamped ADC pairs", "[accelS
     REQUIRE( app.startAcquisition() == 0 );
     REQUIRE( app.acquireAndCheckValid() == 0 );
     REQUIRE( app.m_currImageTimestamp.tv_sec > 0 );
-    app.m_acquiredSample.m_adc = { 123, 3456 }; // Deliberately asymmetric copy-order fixture.
+    app.m_counts = { 123, 3456 }; // Deliberately asymmetric copy-order fixture.
     std::array<uint16_t, 2> values{};
     REQUIRE( app.loadImageIntoStream( values.data() ) == 0 );
-    REQUIRE( values == app.m_acquiredSample.m_adc );
+    REQUIRE( values == std::array<uint16_t, 2>{ 123, 3456 } );
     REQUIRE( app.loadImageIntoStream( values.data() ) < 0 );
+
+    // Without averaging the published pair is the acquired sample's.
+    REQUIRE( app.acquireAndCheckValid() == 0 );
+    REQUIRE( app.m_counts == app.m_acquiredSample.m_adc );
+
+    // Averaging by 4 consumes four model samples per published frame at a quarter of the sampling rate.
+    app.m_average    = 4;
+    const auto ticks = app.m_model.m_ticks;
+    REQUIRE( app.acquireAndCheckValid() == 0 );
+    REQUIRE( app.m_model.m_ticks - ticks == 4 );
+    REQUIRE( app.fps() == Approx( app.m_activeFps.load() / 4 ) );
+    REQUIRE( app.loadImageIntoStream( values.data() ) == 0 );
+    REQUIRE( values == app.m_counts );
     app.m_shutdown = true;
     REQUIRE( app.acquireAndCheckValid() > 0 );
     // clang-format off

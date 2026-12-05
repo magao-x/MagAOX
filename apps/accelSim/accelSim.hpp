@@ -284,6 +284,12 @@ class accelSim : public MagAOXApp<true>,
     std::atomic<double> m_dmScale{ 0 };     ///< DM-only amplitude scale, independent of model amplitudes.
     std::atomic<double> m_commonCoupling{ 1 };   ///< optical_coupling, applied by the acquisition thread.
     std::atomic<double> m_opticalAmplitude{ 0 }; ///< optical_amplitude, applied by the acquisition thread.
+
+    /// Samples averaged into each published frame (accel.average, INDI average, 1-16); 1 publishes every sample. Read
+    /// by the acquisition thread at the start of each frame.
+    std::atomic<int> m_average{ 1 };
+
+    std::array<uint16_t, 2> m_counts{}; ///< Counts of the frame being published, owned by the acquisition thread.
     bool m_dmEnabled{ false }, m_dmZeroPending{ false }; ///< Operator request and required removal, under m_dmMutex.
     bool m_dmActive{ false }, m_dmZeroAcknowledged{ false }; ///< Last copied contribution and explicit zero receipt.
     bool m_dmTransportFault{ false }; ///< Current transport availability, without fault latching.
@@ -307,6 +313,8 @@ class accelSim : public MagAOXApp<true>,
     uint64_t          m_dmRecordCounter{ 0 };                              ///< Schedule stream counter of m_dmRecord.
     pcf::IndiProperty m_indiP_dmEnable, m_indiP_dmScale, m_indiP_dmStatus; ///< Minimal low-rate DM controls/status.
     pcf::IndiProperty m_indiP_opticalCoupling, m_indiP_opticalAmplitude;   ///< Runtime optical disturbance controls.
+    pcf::IndiProperty m_indiP_average;       ///< Samples averaged into each published frame.
+    pcf::IndiProperty m_indiP_streamFps;     ///< Published stream rate, fps/average, for consumers such as modalPSDs.
     pcf::IndiProperty m_indiP_dmCalibration; ///< Calibration method, K, fit residuals and unavailability reason.
     pcf::IndiProperty m_indiP_dmSteps, m_indiP_dmTiming; ///< Per-step counts and per-report-interval timing.
     /// Compatible accelerometer controls, serialized by m_controlMutex.
@@ -395,12 +403,15 @@ class accelSim : public MagAOXApp<true>,
     int appShutdown() override;
     /// Set the two-channel stream geometry; a missing synchronization source does not block acquisition.
     int configureAcquisition();
-    /// Return the nominal active sampling rate to frameGrabber.
+    /// Return the published frame rate to frameGrabber: the sampling rate divided by the averaged-sample count.
     float fps();
     /// Initialize acquisition pacing and source counters.
     int startAcquisition();
-    /// Acquire one fresh sample; positive returns never publish an old pair.
+    /// Acquire one published frame: the rounded mean of `average` fresh samples; positive returns publish nothing.
     int acquireAndCheckValid();
+
+    /// Acquire one fresh model sample at the sampling rate; positive returns mean no sample.
+    int acquireSample();
     /// Copy one X/Y pair, optionally calibrated zero; framework owns metadata and semaphore posts.
     int loadImageIntoStream( void *destination /**< [out] frameGrabber destination plane */ );
     /// Transfer diagnostics after publication; DM output is independent of this hook.
@@ -431,6 +442,9 @@ class accelSim : public MagAOXApp<true>,
     INDI_NEWCALLBACK_DECL( accelSim, m_indiP_opticalCoupling );
     /// Set the independent optical disturbance amplitude in [0,100].
     INDI_NEWCALLBACK_DECL( accelSim, m_indiP_opticalAmplitude );
+
+    /// Set the samples averaged into each published frame, a whole number in [1,16].
+    INDI_NEWCALLBACK_DECL( accelSim, m_indiP_average );
 };
 
 inline accelSim::accelSim() : MagAOXApp( MAGAOX_CURRENT_SHA1, MAGAOX_REPO_MODIFIED )
@@ -500,6 +514,12 @@ inline void accelSim::setupConfig()
     add( "adc", "voltsPerBit", "double", "Empirical volts per count, default 0.0083799." );
     add( "adc", "sensitivity", "double", "Empirical sensitivity, default 1.02." );
     add( "accel", "numChannels", "int", "Compatibility channel count; must be 2." );
+    add(
+        "accel",
+        "average",
+        "int",
+        "Samples averaged into each published frame, 1-16: the stream runs at fps/average (8000 Hz averaged by 4 gives "
+        "a 2 kHz stream of 4-sample means). Also the INDI average target. Default 1 (every sample)." );
     for( const std::string section : { "fps", "numChannels" } )
     {
         add( section, "device", "string", "External INDI source; empty disables subscription." );
@@ -608,6 +628,8 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
     config( alpha, "synchro.alpha" );
     config( postDelay, "synchro.postDelay" );
     config( channels, "accel.numChannels" );
+    int average = 1;
+    config( average, "accel.average" );
     double dmScale = 0;
     DMSYNCOPATIONPRODUCER_LOAD_CONFIG( config );
     config( m_dmChannel, "dm.channelName" );
@@ -697,6 +719,10 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
         else if( m_dmCalibration != "fit" || !coefficients.empty() )
             throw std::invalid_argument(
                 "dm.calibration must be fit or coefficients; dm.coefficients needs coefficients" );
+        if( average < 1 || average > accelSimDetail::maxAverage )
+        {
+            throw std::invalid_argument( "accel.average must be in [1,16]" );
+        }
         if( channels != 2 || !std::isfinite( alpha ) || postDelay < -1000000 || postDelay > 1000000 ||
             ( !m_syncName.empty() && m_syncName == m_shmimName ) )
             throw std::invalid_argument( "invalid channels, alpha, phase offset, or self-trigger stream" );
@@ -733,6 +759,7 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
     m_dmScale          = dmScale;
     m_commonCoupling   = m_parameters.m_commonCoupling;
     m_opticalAmplitude = m_parameters.m_opticalAmplitude;
+    m_average          = average;
     return 0;
 }
 
@@ -764,6 +791,12 @@ inline int accelSim::setupProperties()
                                  "Optical" );
     m_indiP_opticalAmplitude["current"] = m_opticalAmplitude.load();
     m_indiP_opticalAmplitude["target"]  = m_opticalAmplitude.load();
+    CREATE_REG_INDI_NEW_NUMBERF( m_indiP_average, "average", 1, accelSimDetail::maxAverage, 1, "%d", "", "" );
+    m_indiP_average["current"] = m_average.load();
+    m_indiP_average["target"]  = m_average.load();
+    CREATE_REG_INDI_RO_NUMBER( m_indiP_streamFps, "stream_fps", "Published stream rate", "" );
+    m_indiP_streamFps.add( pcf::IndiElement( "current" ) );
+    m_indiP_streamFps["current"] = fps();
     CREATE_REG_INDI_RO_NUMBER( m_indiP_dmStatus, "dm_status", "DM readiness", "DM" );
     for( const char *name : { "ready",
                               "attached",
@@ -1379,6 +1412,11 @@ inline void accelSim::updateINDI( const diagnostics &snapshot )
             m_indiP_fps, { "current", "target" }, { m_activeFps.load(), m_requestedFps.load() }, fpsState );
         updatesIfChanged<double>(
             m_indiP_alpha, { "current", "target" }, { m_alpha.load(), m_alpha.load() }, m_indiP_alpha.getState() );
+        updatesIfChanged<int>( m_indiP_average,
+                               { "current", "target" },
+                               { m_average.load(), m_average.load() },
+                               m_indiP_average.getState() );
+        updateIfChanged( m_indiP_streamFps, "current", static_cast<double>( fps() ) );
         updatesIfChanged<int>( m_indiP_synchroDelay,
                                { "current", "target" },
                                { m_postDelay.load(), m_postDelay.load() },
@@ -1481,7 +1519,7 @@ inline int accelSim::configureAcquisition()
 
 inline float accelSim::fps()
 {
-    return m_activeFps.load();
+    return m_activeFps.load() / std::clamp( m_average.load(), 1, accelSimDetail::maxAverage );
 }
 
 inline int accelSim::startAcquisition()
@@ -1701,6 +1739,36 @@ inline int accelSim::waitSync()
 
 inline int accelSim::acquireAndCheckValid()
 {
+    // Each published frame is the rounded mean of `average` consecutive samples, as mcp3208Ctrl's accel.average: 8 kHz
+    // samples averaged by 4 give a 2 kHz stream of 4-sample means. The frame keeps the newest sample's timestamp,
+    // (average-1)/2 samples after the mean's centre. The model, its timeline and the DM injection still run at fps.
+    const int               average = std::clamp( m_average.load(), 1, accelSimDetail::maxAverage );
+    std::array<uint32_t, 2> sums{};
+    for( int n = 0; n < average; ++n )
+    {
+        if( n > 0 && ( shutdown() || m_reconfig ) )
+        {
+            m_fresh = false;
+            return 1; // An incomplete average is never published.
+        }
+
+        const int result = acquireSample();
+        if( result != 0 )
+        {
+            return result;
+        }
+
+        const auto counts = accelSimDetail::adcOutput( m_acquiredSample, m_parameters, m_zeroOutput );
+        sums[0] += counts[0];
+        sums[1] += counts[1];
+    }
+
+    m_counts = accelSimDetail::averageCounts( sums, average );
+    return 0;
+}
+
+inline int accelSim::acquireSample()
+{
     m_fresh = false;
     if( shutdown() || m_reconfig )
         return 1;
@@ -1815,8 +1883,7 @@ inline int accelSim::loadImageIntoStream( void *destination )
         return -1;
     }
 
-    const auto counts = accelSimDetail::adcOutput( m_acquiredSample, m_parameters, m_zeroOutput );
-    std::memcpy( destination, counts.data(), 2 * sizeof( uint16_t ) );
+    std::memcpy( destination, m_counts.data(), 2 * sizeof( uint16_t ) );
     m_fresh = false;
     ++m_diagnostics.m_timing[frameSequence];
     if( !m_syncName.empty() )
@@ -1984,6 +2051,22 @@ inline INDI_NEWCALLBACK_DEFN( accelSim, m_indiP_opticalAmplitude )( const pcf::I
     m_indiP_opticalAmplitude["current"] = value;
     m_indiP_opticalAmplitude["target"]  = value;
     return propertyState( m_indiP_opticalAmplitude, true );
+}
+
+inline INDI_NEWCALLBACK_DEFN( accelSim, m_indiP_average )( const pcf::IndiProperty &ipRecv )
+{
+    INDI_VALIDATE_CALLBACK_PROPS( m_indiP_average, ipRecv );
+    std::lock_guard<std::mutex> guard( m_controlMutex );
+    const double                value = target( ipRecv );
+    if( !( value >= 1 && value <= accelSimDetail::maxAverage ) || value != std::floor( value ) )
+    {
+        return propertyState( m_indiP_average, false );
+    }
+    m_average                  = static_cast<int>( value ); // The next frame averages this many samples.
+    m_indiP_average["current"] = value;
+    m_indiP_average["target"]  = value;
+    log<text_log>( "set average = " + std::to_string( m_average.load() ) + " samples per published frame" );
+    return propertyState( m_indiP_average, true );
 }
 
 inline INDI_NEWCALLBACK_DEFN( accelSim, m_indiP_fps )( const pcf::IndiProperty &ipRecv )

@@ -85,6 +85,16 @@ open-loop optical pointing at 100-150 Hz (0.50, 0.50, 0.32, 0.25 mas per feature
 0.27) and ACC coherence 0.41-0.61 at 129-150 Hz, as on sky; the ACC matches every band (100-150 Hz: 11.6 vs 11.4-11.8
 mm/s^2).
 
+## Averaged publication
+
+On sky, mcp3208Ctrl read the ACC at 8 kHz and published the rounded mean of each 4 scans (`accel.average=4`), a 2 kHz
+stream that loPredCtrlAcc `accel_assisted_2k` sees as `acc_ratio` 1 (window = newest `accel_history` averages).
+loPredCtrlAcc does not average: fed accelSim's raw 8 kHz stream it detects `acc_ratio` 4 and fills its window with
+`4 x accel_history` raw samples. accelSim now has the same `accel.average` / INDI `average` (1-16) and read-only
+`stream_fps`: `acquireAndCheckValid()` takes N fresh samples through `acquireSample()` (the previous per-sample
+acquisition, unchanged) and publishes the rounded mean of their ADC counts with the newest timestamp; `fps()` returns
+fps/N. Model, timeline, sync and DM injection still run at fps. `acc000.conf` sets `average=4`.
+
 ## Open items
 
 - Validate in the lab: close the integrator (gain 0.5) on the injected disturbance and compare the FLOWFS PSD and the
