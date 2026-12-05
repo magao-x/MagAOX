@@ -115,28 +115,50 @@ the role's, so each directive is set once. If a directive is not present in eith
 .conf, the app would inherit systemd's own default, which is typically not what MagAOX desires, e.g.: `Restart=no`,
 providing no watchdog.
 
-`magaox.conf` should at a minimum contain these directives (set values to your needs):
+### Recommended baseline `magaox.conf`
+
+Every role's `magaox.conf` should set these, so that every app has a watchdog and is restarted however it fails. Set
+other values in an app's `.conf` where that app needs them, e.g. a longer `TimeoutStartSec` for a camera that takes
+more than 10 s to start:
 
 ```
 [systemd]
 Restart = always
-RestartSec = 5
+RestartSec = 7
 StartLimitBurst = 10
-StartLimitIntervalSec = 600
-WatchdogSec = 10
-TimeoutStartSec = 120
+StartLimitIntervalSec = 60
+WatchdogSec = 5
+TimeoutStartSec = 10
 TimeoutStopSec = 30
 ```
 
-| Directive               | Meaning                                                                                    |
-|-------------------------|--------------------------------------------------------------------------------------------|
-| `Restart`               | when systemd restarts the app, e.g. `always`, `on-failure`, `no` (systemd's default)       |
-| `RestartSec`            | wait before a restart                                                                      |
-| `StartLimitBurst`       | starts allowed within `StartLimitIntervalSec`; after that the app is left failed           |
-| `StartLimitIntervalSec` | the interval for `StartLimitBurst`; 0 allows unlimited restarts                            |
-| `WatchdogSec`           | time allowed between `WATCHDOG=1`s, once ready; 0, systemd's default, means no watchdog    |
-| `TimeoutStartSec`       | time allowed from start to `READY=1`                                                       |
-| `TimeoutStopSec`        | time allowed to stop after `KillSignal` (SIGTERM by default) before SIGKILL                |
+| Directive               | Baseline | Meaning, and why this value                                                         |
+|-------------------------|----------|-------------------------------------------------------------------------------------|
+| `Restart`               | `always` | restart the app however it stops: exit, crash, watchdog or start timeout, but not `xctrl stop`. systemd's default is `no` |
+| `RestartSec`            | `7`      | wait before a restart. It also spaces restarts out: see below                       |
+| `StartLimitBurst`       | `10`     | starts allowed within `StartLimitIntervalSec`; one more leaves the app failed, not restarted, until `xctrl start NAME` |
+| `StartLimitIntervalSec` | `60`     | the interval for `StartLimitBurst`; `0` turns the limit off                         |
+| `WatchdogSec`           | `5`      | longest time allowed between `WATCHDOG=1`s once the app is ready; past it systemd aborts the app (SIGABRT, with a core dump) and restarts it. `0`, systemd's default, is no watchdog |
+| `TimeoutStartSec`       | `10`     | time allowed from start to `READY=1`; past it the start fails and the app is restarted |
+| `TimeoutStopSec`        | `30`     | time allowed to stop after the stop signal (`KillSignal`, SIGTERM by default) before SIGKILL, so an app can close its hardware cleanly |
+
+**Restarts forever, at most about 9 a minute.** A start limit does not space restarts out: once it is reached systemd
+stops restarting the app altogether. So the spacing comes from `RestartSec`, chosen longer than
+`StartLimitIntervalSec / StartLimitBurst` (60 s / 10 = 6 s): restarts at least 7 s apart are at most 9 in any 60 s,
+below the 10 allowed, so automatic restarts never reach the limit and an app that keeps failing is restarted forever.
+The limit then only stops something starting the app faster than that, e.g. repeated `xctrl start` while it crashes
+at once; `xctrl start NAME` clears it. Keep `RestartSec` above `StartLimitIntervalSec / StartLimitBurst` if either is
+changed, or set `StartLimitIntervalSec = 0` for no limit at all.
+
+**`WatchdogSec` is a few times the ping interval, not equal to it.** MagAOX apps send `WATCHDOG=1` once per pass of
+their main loop: `loopPause` (1 s by default) plus the app's own work, so about once a second. A `WatchdogSec` of 1
+would restart nearly every app, as each ping arrives a little after 1 s; systemd advises pinging at least every half
+of `WatchdogSec`. 5 s tolerates a few slow passes and apps with a longer `loopPause`, e.g. `trippLitePDU` (2 s), while
+still catching a hung app within 5 s. An app whose main loop can take longer needs a larger `WatchdogSec` in its
+`.conf`.
+
+`WatchdogSec` and `TimeoutStartSec` take effect when an app starts: after changing them, `xctrl sync`, then
+`xctrl restart` the apps.
 
 **`WatchdogSec` is needed for the watchdog.** An app that reports to systemd (`sd_notify`, no `-` prefix in the
 proclist) is watched only if `WatchdogSec` is set, in `magaox.conf` or its `.conf`, and above 0. An app that does not
