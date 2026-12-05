@@ -498,13 +498,56 @@ only if that interpretation is requested later.
 
 ## Model and timing
 
-The model preserves the notebook's 14 prominent modes and 200-mode population
-over 100–900 Hz, acceleration RMS envelope, direct pole radius `r`, and separate
-X/Y WFS couplings. Each mode has independent X/Y histories, stationary Gaussian
+By default the model preserves the notebook's 14 prominent modes and 200-mode
+population over 100–900 Hz, acceleration RMS envelope, direct pole radius `r`,
+and separate X/Y WFS couplings. `[modes]` can replace the 14 prominent modes
+(below); the weak population is always kept. Each mode has independent X/Y histories, stationary Gaussian
 initialization, and analytically scaled innovations. Pointing is in arcsec and
 each mode contributes `-(2*pi*f)^2 * leverArm * theta_rad` to acceleration.
 Independent accelerometer noise is added after summing the modes. WFS-coupled
 pointing is retained internally without sensor noise or a separate output stream.
+
+### Configured prominent modes (`[modes]`)
+
+`modes.frequency`, `modes.amplitude` and `modes.poleRadius` are comma-separated
+lists of equal length: mode k has frequency `frequency[k]` [Hz], per-axis
+acceleration RMS `amplitude[k]` [m/s^2] and AR(2) pole radius `poleRadius[k]`
+in [0,1). When `modes.frequency` is non-empty these modes replace the
+notebook's 14 prominent modes; the 200 weak modes are unchanged. Configured
+modes have unit X/Y WFS coupling. Their optical couplings are given by
+`optical.coupling` in the same order as `[modes]`. Empty lists (the default)
+reproduce the notebook population and sequence exactly. Frequencies must be
+below the sampling Nyquist frequency, as for every mode. All `[modes]` settings
+are startup-only.
+
+### On-sky mode fit (`acc000.conf`)
+
+`acc000.conf` sets `[modes]`, `[optical]` and `[accelOnly]` from the
+2026-11-27 AF Lep integrator runs (08:03 and 08:15 UT, acc000 averaged to
+2 kHz, FLOWFS cross-correlation image motion):
+
+- **Prominent modes** are the lines that are coherent between the ACC and
+  FLOWFS (28.6, 55.8 and 58.6 Hz, coherence 0.84–0.94, plus the weaker 66.1 Hz
+  line, coherence 0.35). Each amplitude is the ACC line power above the
+  neighboring noise floor. The lines are unresolved at 0.03 Hz resolution, so
+  their pole radii are lower limits.
+- **Optical couplings** come from the FLOWFS power coherent with the ACC at each
+  line, converted to open loop with an approximate integrator rejection (gain
+  0.5 at 2 kHz, 1.7 frames of delay). The open-loop motion per unit acceleration
+  corresponds to an effective lever arm of 0.6–1.7 m, so `leverArm=0.6` keeps
+  every coupling in [0,1]: 0.41 (28.6 Hz), 0.99 (55.8 Hz), 1.0 (58.6 Hz) and
+  0.75 (66.1 Hz). The weak-mode coupling 0.006 keeps the weak modes' optical
+  pointing at its previous level (0.1 at `leverArm=10`), because on sky the
+  ACC above 100 Hz is barely coherent with FLOWFS.
+- **ACC-only modes** are the on-sky ACC lines with little or no FLOWFS
+  coherence, led by 177 Hz (11.6 mm/s^2 RMS per axis).
+
+These values give about 15 mas RMS per axis of open-loop optical tip/tilt at
+58.6 Hz and 16 mas at 28.6 Hz. They depend on the approximate integrator
+model, so they should be checked by closing the integrator in the lab on the
+injected disturbance and comparing the FLOWFS PSD and ACC/FLOWFS coherence with
+the on-sky runs. The ACC noise floor (`sensor.noisePSD`) is not yet fitted: on
+sky the flat ACC floor is about 2e-6 (m/s^2)^2/Hz per axis.
 
 ### Optical coupling and independent optical disturbance (`[optical]`)
 
@@ -519,10 +562,12 @@ where `theta_k` is mode k's pointing, `c_k` its configured optical coupling in
 `optical_amplitude`.
 Acceleration and ADC counts still use every `theta_k` in full, so they are
 bitwise unchanged by these settings. `optical.coupling` is empty (all 1), one
-value for all modes, or 15 values: the 14 prominent modes in notebook order
-(11, 14, 17, 20, 25, 28, 54, 56, 58, 75, 85, 120, 220 and 300 Hz), then one
-value shared by the 200 weak modes. `theta_indep` is a second realization of
-the same 214-mode population, drawn from its own generator seeded by
+value for all modes, or one value per prominent mode followed by one value
+shared by the 200 weak modes. With the default modes that is 15 values: the 14
+prominent modes in notebook order (11, 14, 17, 20, 25, 28, 54, 56, 58, 75, 85,
+120, 220 and 300 Hz), then the weak value; with `[modes]` it follows the
+`[modes]` order. `theta_indep` is a second realization of
+the same mode population, drawn from its own generator seeded by
 `optical.seed`, so the accelerometer does not see it. `sample::m_physicalPointing`
 keeps the uncoupled mechanical sum sensed by the accelerometer, and
 `sample::m_wfsPointing` applies the per-mode WFS couplings to the optical pointing
