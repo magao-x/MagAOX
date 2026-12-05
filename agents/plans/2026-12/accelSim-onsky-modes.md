@@ -47,6 +47,24 @@ and 08:57 Sirius runs is 1.4-2.2e-6 below 100 Hz (both axes) and 2.4-3.1e-6 at 6
 4:1 to 2 kHz keeps its PSD, and a 120 s model run gives 1.9-2.2e-6 below 100 Hz and 55 mm/s^2 RMS per axis over
 1-1000 Hz (on sky 57 mm/s^2).
 
+## Above 100 Hz
+
+The notebook's 200 random weak modes put a broad 100-400 Hz hump in the ACC PSD that is not on sky, and the fixed
+ACC-only pole radius (0.99995) made every ACC-only line a spike. Two startup options remove both limits:
+
+- `modes.weakScale` multiplies the weak modes' acceleration RMS; 0 omits them (default 1 is unchanged).
+- `accelOnly.poleRadius` gives each ACC-only mode its own pole radius (empty keeps 0.99995 for all).
+
+`acc000.conf` sets `weakScale=0` and fits the 100-1000 Hz ACC excess over `noisePSD` (average PSD of the 08:03 and
+08:15 runs, 0.24 Hz bins smoothed over 5) with non-negative least squares on AR(2) resonances seen through the 4:1
+block average: widths 0.05/0.5/2 Hz at every peak at least twice the floor, plus 30 Hz components every 10 Hz and
+100 Hz components every 25 Hz, weighted by 1/PSD. Keeping 98% of the fitted variance and merging equal frequencies
+leaves 44 ACC-only modes (plus 42.6 Hz). A first fit with 8 Hz components every 2 Hz needed 132 modes and chased
+Welch noise, so it was coarsened. The fit recovers ~80% of the 100-1000 Hz excess variance; a 120 s model run lies
+within the two runs' range in every band except 100-170 Hz (12.7 vs 13.1-13.5 mm/s^2), 61 mm/s^2 over 1-1000 Hz
+(sky 57 and 70). The 8 kHz windshake record (2026-11-25) shows the native floor rising above 2 kHz (to ~7e-6 at
+3-4 kHz); after the 4:1 average that folds in at <5% of the floor, so it is not modeled.
+
 ## Open items
 
 - Validate in the lab: close the integrator (gain 0.5) on the injected disturbance and compare the FLOWFS PSD and the

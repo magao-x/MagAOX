@@ -188,6 +188,56 @@ TEST_CASE( "accelSim configured prominent modes", "[accelSim][model][optical]" )
     REQUIRE( simulation.m_modes.size() == 202 );
     REQUIRE_THROWS( model().configure( config, referenceModes( 123, {}, { { 4500, .001, .9999, 1, 1 } } ) ) );
     REQUIRE_THROWS( model().configure( config, referenceModes( 123, {}, { { 50, .001, 1, 1, 1 } } ) ) );
+
+    REQUIRE( referenceModes( 123, { .4, 1, .1 }, prominent, 0 ).size() == 2 ); // Zero omits the weak modes.
+    const auto half = referenceModes( 123, {}, prominent, .5 );
+    REQUIRE( half.size() == specs.size() );
+    for( size_t n = 0; n < half.size(); ++n )
+    {
+        REQUIRE( half[n].m_frequency == specs[n].m_frequency );
+        REQUIRE( half[n].m_accelRms == ( specs[n].m_frequency >= 100 ? .5 : 1 ) * specs[n].m_accelRms );
+    }
+    REQUIRE( referenceModes( 123, {}, {}, 1 ).size() == notebook.size() );
+    REQUIRE_THROWS( referenceModes( 123, {}, prominent, -1 ) );
+    REQUIRE_THROWS( referenceModes( 123, {}, prominent, double( NAN ) ) );
+}
+
+/** \brief ACC-only modes take per-mode pole radii; explicit default radii reproduce the default sequence exactly.
+ * \ingroup accelSim_unit_test
+ */
+TEST_CASE( "accelSim ACC-only pole radii", "[accelSim][model][accel-only]" )
+{
+    const auto run = []( const std::vector<double> &radii )
+    {
+        parameters config;
+        config.m_fps                  = 8000;
+        config.m_accelOnly            = true;
+        config.m_accelOnlyFrequencies = { 177, 250 };
+        config.m_accelOnlyAmplitudes  = { .01, .005 };
+        config.m_accelOnlyPoleRadii   = radii;
+        model simulation;
+        simulation.configure( config, referenceModes( 123 ) );
+        std::vector<std::array<double, 2>> acceleration( 2000 );
+        for( auto &value : acceleration )
+        {
+            value = simulation.step().m_acceleration;
+        }
+        return acceleration;
+    };
+
+    const auto byDefault = run( {} );
+    REQUIRE( run( { accelOnlyPoleRadius, accelOnlyPoleRadius } ) == byDefault );
+    REQUIRE( run( { .995, accelOnlyPoleRadius } ) != byDefault );
+
+    parameters config;
+    config.m_fps                  = 8000;
+    config.m_accelOnly            = true;
+    config.m_accelOnlyFrequencies = { 177, 250 };
+    config.m_accelOnlyAmplitudes  = { .01, .005 };
+    config.m_accelOnlyPoleRadii   = { .9999 };
+    REQUIRE_THROWS( model().configure( config, referenceModes( 123 ) ) ); // One radius per frequency.
+    config.m_accelOnlyPoleRadii = { .9999, 1 };
+    REQUIRE_THROWS( model().configure( config, referenceModes( 123 ) ) );
 }
 
 /** \brief Runtime optical controls change later DM pointing only, without restarting or perturbing ACC values.
@@ -1591,12 +1641,13 @@ TEST_CASE( "accelSim example configuration", "[accelSim][app]" )
         std::ofstream file( overrideFile );
         file
             << "[sim]\nfps=4000\n[modes]\nfrequency=58.6, 28.6\namplitude=0.0059, 0.0038\npoleRadius=0.99998, 0.99997\n"
-               "[optical]\ncoupling=1, 0.41, 0.006\n";
+               "weakScale=0\n[optical]\ncoupling=1, 0.41, 0.006\n[accelOnly]\npoleRadius=0.9999, 0.999\n";
     }
     app.config.readConfig( overrideFile );
     REQUIRE( app.loadConfigImpl( app.config ) == 0 );
     REQUIRE( app.m_prominentModes.size() == 2 );
-    REQUIRE( app.m_model.m_modes.size() == 202 );
+    REQUIRE( app.m_model.m_modes.size() == 2 ); // modes.weakScale=0 omits the weak modes.
+    REQUIRE( app.m_parameters.m_accelOnlyPoleRadii == std::vector<double>{ .9999, .999 } );
     REQUIRE( app.m_model.m_modes.front().m_spec.m_frequency == 28.6 );
     REQUIRE( app.m_model.m_modes.front().m_spec.m_opticalCoupling == .41 );
     {

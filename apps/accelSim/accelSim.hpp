@@ -182,6 +182,7 @@ class accelSim : public MagAOXApp<true>,
     accelSimDetail::parameters m_parameters;     ///< Startup-only physics/calibration configuration.
     std::vector<double>        m_opticalCoupling; ///< Startup optical.coupling list; empty couples all modes fully.
     std::vector<accelSimDetail::modeSpec> m_prominentModes; ///< Startup [modes] list; empty keeps the notebook's 14.
+    double m_weakScale{ 1 }; ///< Startup modes.weakScale: weak-mode amplitude factor, zero omits them.
     accelSimDetail::model      m_model;          ///< Acquisition-thread-owned physical state and RNG.
     accelSimDetail::timeline   m_timeline;       ///< Shared realization: acquisition generates, the DM thread reads.
     accelSimDetail::sample     m_acquiredSample; ///< Latest measurement, owned by the acquisition thread.
@@ -469,6 +470,7 @@ inline void accelSim::setupConfig()
          "Comma-separated prominent mode frequencies [Hz]; empty keeps the notebook's 14 modes." );
     add( "modes", "amplitude", "string", "Per-axis acceleration RMS [m/s^2], one per modes.frequency." );
     add( "modes", "poleRadius", "string", "AR(2) pole radius in [0,1), one per modes.frequency." );
+    add( "modes", "weakScale", "double", "Amplitude factor of the 200 weak modes; 0 omits them, default 1." );
     add( "optical",
          "coupling",
          "string",
@@ -489,6 +491,10 @@ inline void accelSim::setupConfig()
          "string",
          "Comma-separated per-axis acceleration RMS [m/s^2], one per frequency, default 0.005." );
     add( "accelOnly", "seed", "uint64_t", "Seed of the first ACC-only mode; mode k uses seed+k, default 11." );
+    add( "accelOnly",
+         "poleRadius",
+         "string",
+         "Comma-separated AR(2) pole radii in [0,1), one per frequency; empty uses 0.99995 for all." );
     add( "sensor", "noisePSD", "double", "One-sided acceleration noise PSD, default 1e-8." );
     add( "adc", "zero", "double", "ADC zero point [counts], default 2048." );
     add( "adc", "voltsPerBit", "double", "Empirical volts per count, default 0.0083799." );
@@ -561,6 +567,7 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
     config( modeFrequencies, "modes.frequency" );
     config( modeAmplitudes, "modes.amplitude" );
     config( modePoleRadii, "modes.poleRadius" );
+    config( m_weakScale, "modes.weakScale" );
     config( coupling, "optical.coupling" );
     config( m_parameters.m_commonCoupling, "optical.commonCoupling" );
     config( m_parameters.m_opticalAmplitude, "optical.amplitude" );
@@ -570,6 +577,8 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
     config( accelOnlyFrequencies, "accelOnly.frequency" );
     config( accelOnlyAmplitudes, "accelOnly.amplitude" );
     config( m_parameters.m_accelOnlySeed, "accelOnly.seed" );
+    std::string accelOnlyPoleRadii;
+    config( accelOnlyPoleRadii, "accelOnly.poleRadius" );
     config( m_parameters.m_noisePSD, "sensor.noisePSD" );
     config( m_parameters.m_zero, "adc.zero" );
     config( m_parameters.m_voltsPerBit, "adc.voltsPerBit" );
@@ -649,6 +658,7 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
 
         m_parameters.m_accelOnlyFrequencies = numbers( accelOnlyFrequencies, "accelOnly.frequency" );
         m_parameters.m_accelOnlyAmplitudes  = numbers( accelOnlyAmplitudes, "accelOnly.amplitude" );
+        m_parameters.m_accelOnlyPoleRadii   = numbers( accelOnlyPoleRadii, "accelOnly.poleRadius" );
         if( m_dmThreadPrio < 0 || m_dmThreadPrio > 99 )
             throw std::invalid_argument( "dm.threadPrio must be in [0,99]" );
         if( m_dmStartupEnabled || !std::isfinite( dmScale ) || dmScale < 0 || dmScale > accelSimDetail::maxDMScale ||
@@ -704,9 +714,9 @@ inline int accelSim::loadConfigImpl( mx::app::appConfigurator &config )
         }
         if( !std::isfinite( m_dtTransfer + m_wfsProcess + m_dtF + m_wfsRead ) )
             throw std::invalid_argument( "timing-model overflow" );
-        m_model.configure(
-            m_parameters,
-            accelSimDetail::referenceModes( m_parameters.m_modeSeed, m_opticalCoupling, m_prominentModes ) );
+        m_model.configure( m_parameters,
+                           accelSimDetail::referenceModes(
+                               m_parameters.m_modeSeed, m_opticalCoupling, m_prominentModes, m_weakScale ) );
         m_maxFrequency = m_model.m_modes.back().m_spec.m_frequency;
         if( m_parameters.m_accelOnly )
             for( double frequency : m_parameters.m_accelOnlyFrequencies )

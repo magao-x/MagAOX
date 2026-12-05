@@ -56,6 +56,7 @@ struct parameters
     std::vector<double> m_accelOnlyFrequencies{ 50 };  ///< ACC-only mode frequencies in Hz, below Nyquist.
     std::vector<double> m_accelOnlyAmplitudes{ .005 }; ///< Per-axis acceleration RMS of each ACC-only mode, m/s^2.
     uint64_t            m_accelOnlySeed{ 11 };         ///< Seed of ACC-only mode 0; mode k uses this plus k.
+    std::vector<double> m_accelOnlyPoleRadii; ///< Pole radius of each ACC-only mode; empty uses accelOnlyPoleRadius.
 };
 
 /// Stable stationary scaling and a two-sample oscillator history.
@@ -104,14 +105,15 @@ struct mode
 
 /// Construct the prominent modes and the notebook's 200 weak modes once.
 /** The prominent modes are the notebook's 14 (11 to 300 Hz) unless \p prominent is non-empty, in which case it
- * replaces them. The optical couplings are empty (all 1), one value for all modes, or one value per prominent mode
- * in the given order (notebook order by default) followed by one value shared by the 200 weak modes. Each must be in
- * [0,1].
+ * replaces them. The weak modes' acceleration RMS is multiplied by \p weakScale; zero omits them. The optical couplings
+ * are empty (all 1), one value for all modes, or one value per prominent mode in the given order (notebook order by
+ * default) followed by one value shared by the 200 weak modes. Each must be in [0,1].
  */
-std::vector<modeSpec> referenceModes( uint64_t                     seed /**< [in] mode-parameter seed */,
-                                      const std::vector<double>   &coupling = {} /**< [in] optical couplings */,
-                                      const std::vector<modeSpec> &prominent =
-                                          {} /**< [in] replacement prominent modes; empty keeps the notebook's 14 */ );
+std::vector<modeSpec> referenceModes(
+    uint64_t                     seed /**< [in] mode-parameter seed */,
+    const std::vector<double>   &coupling  = {} /**< [in] optical couplings */,
+    const std::vector<modeSpec> &prominent = {} /**< [in] replacement prominent modes; empty keeps the notebook's 14 */,
+    double                       weakScale = 1 /**< [in] weak-mode amplitude factor, >= 0 */ );
 
 /// Convert one arcsecond of pointing to acceleration for a mode.
 double accelerationFactor( double frequency /**< [in] frequency in Hz */,
@@ -403,8 +405,10 @@ inline double accelerationFactor( double frequency, double leverArm )
     return -( 2 * pi * frequency ) * ( 2 * pi * frequency ) * leverArm * arcsecToRad;
 }
 
-inline std::vector<modeSpec>
-referenceModes( uint64_t seed, const std::vector<double> &coupling, const std::vector<modeSpec> &prominent )
+inline std::vector<modeSpec> referenceModes( uint64_t                     seed,
+                                             const std::vector<double>   &coupling,
+                                             const std::vector<modeSpec> &prominent,
+                                             double                       weakScale )
 {
     std::vector<modeSpec>                  specs{ { 11, .00025, .9999999, .05, .05 },
                                                   { 14, .00025, .9999999, .05, .05 },
@@ -429,6 +433,10 @@ referenceModes( uint64_t seed, const std::vector<double> &coupling, const std::v
     {
         throw std::invalid_argument( "optical coupling needs 0, 1, or one value per prominent mode plus one" );
     }
+    if( !( weakScale >= 0 ) || !std::isfinite( weakScale ) )
+    {
+        throw std::invalid_argument( "weak-mode scale must be finite and >= 0" );
+    }
     std::mt19937_64                        rng( seed );
     std::uniform_real_distribution<double> frequency( 100, 900 ), amplitude( .0005, .002 );
     std::array<double, 200>                frequencies;
@@ -436,8 +444,14 @@ referenceModes( uint64_t seed, const std::vector<double> &coupling, const std::v
         f = frequency( rng );
     for( double f : frequencies )
     {
+        if( weakScale == 0 )
+        {
+            break;
+        }
+
         const double envelope = std::exp( -.5 * std::pow( ( f - 250 ) / 250, 2 ) );
-        specs.push_back( { f, amplitude( rng ) * ( .5 + 2 * envelope ), .998 - ( f - 100 ) / 800 * .006, .01, .01 } );
+        specs.push_back(
+            { f, weakScale * amplitude( rng ) * ( .5 + 2 * envelope ), .998 - ( f - 100 ) / 800 * .006, .01, .01 } );
     }
     for( size_t n = 0; n < specs.size() && !coupling.empty(); ++n ) // Prominent modes precede the weak population.
         specs[n].m_opticalCoupling = coupling[coupling.size() == 1 ? 0 : std::min( n, numProminent )];
@@ -468,8 +482,12 @@ inline void model::configure( const parameters &config, const std::vector<modeSp
         !( config.m_opticalAmplitude >= 0 && config.m_opticalAmplitude <= maxOpticalAmplitude ) ||
         !( config.m_commonCoupling >= 0 && config.m_commonCoupling <= 1 ) ||
         ( config.m_accelOnly && ( config.m_accelOnlyFrequencies.empty() ||
-                                  config.m_accelOnlyFrequencies.size() != config.m_accelOnlyAmplitudes.size() ) ) )
+                                  config.m_accelOnlyFrequencies.size() != config.m_accelOnlyAmplitudes.size() ||
+                                  ( !config.m_accelOnlyPoleRadii.empty() &&
+                                    config.m_accelOnlyPoleRadii.size() != config.m_accelOnlyFrequencies.size() ) ) ) )
+    {
         throw std::invalid_argument( "invalid physical/ADC/optical configuration" );
+    }
     m_config = config;
     m_modes.clear();
     for( const auto &spec : specs )
@@ -490,9 +508,9 @@ inline void model::configure( const parameters &config, const std::vector<modeSp
         const double frequency = config.m_accelOnlyFrequencies[k], amplitude = config.m_accelOnlyAmplitudes[k];
         if( !( frequency > 0 ) || !( amplitude >= 0 ) || !std::isfinite( amplitude ) ) // Nyquist: setRate below.
             throw std::invalid_argument( "invalid ACC-only mode" );
-        m_accelOnly.push_back( { { frequency, amplitude, accelOnlyPoleRadius, 0, 0, 0 },
-                                 accelerationFactor( frequency, config.m_leverArm ),
-                                 {} } );
+        const double r = config.m_accelOnlyPoleRadii.empty() ? accelOnlyPoleRadius : config.m_accelOnlyPoleRadii[k];
+        m_accelOnly.push_back(
+            { { frequency, amplitude, r, 0, 0, 0 }, accelerationFactor( frequency, config.m_leverArm ), {} } );
         m_accelOnlyRng.emplace_back( config.m_accelOnlySeed + k );
         m_accelOnlyNormal.emplace_back( 0, 1 );
     }

@@ -513,7 +513,10 @@ pointing is retained internally without sensor noise or a separate output stream
 lists of equal length: mode k has frequency `frequency[k]` [Hz], per-axis
 acceleration RMS `amplitude[k]` [m/s^2] and AR(2) pole radius `poleRadius[k]`
 in [0,1). When `modes.frequency` is non-empty these modes replace the
-notebook's 14 prominent modes; the 200 weak modes are unchanged. Configured
+notebook's 14 prominent modes; the 200 weak modes are unchanged.
+`modes.weakScale` (default 1) multiplies the weak modes' acceleration RMS, and
+0 omits them; their frequencies and pole radii come from `sim.modeSeed` as
+before. Configured
 modes have unit X/Y WFS coupling. Their optical couplings are given by
 `optical.coupling` in the same order as `[modes]`. Empty lists (the default)
 reproduce the notebook population and sequence exactly. Frequencies must be
@@ -539,8 +542,21 @@ are startup-only.
   0.75 (66.1 Hz). The weak-mode coupling 0.006 keeps the weak modes' optical
   pointing at its previous level (0.1 at `leverArm=10`), because on sky the
   ACC above 100 Hz is barely coherent with FLOWFS.
-- **ACC-only modes** are the on-sky ACC lines with little or no FLOWFS
-  coherence, led by 177 Hz (11.6 mm/s^2 RMS per axis).
+- **ACC-only modes** reproduce the on-sky ACC above 100 Hz, which has little
+  or no FLOWFS coherence. `modes.weakScale=0` removes the notebook's random
+  weak modes, whose 100–400 Hz hump is not seen on sky. The 42.6 Hz line is
+  kept, and the 100–1000 Hz excess over `sensor.noisePSD` is fitted with
+  non-negative least squares as a sum of AR(2) resonances: lines at every
+  peak at least twice the floor (widths 0.05, 0.5 and 2 Hz), plus broad
+  components (30 Hz wide every 10 Hz, 100 Hz wide every 25 Hz). The fit
+  includes the 4-sample average to 2 kHz, is weighted by the inverse PSD, and
+  keeps the components holding 98% of the fitted variance, merging those at
+  the same frequency: 44 modes, led by 177.2 Hz (13 mm/s^2).
+
+Over 1–1000 Hz in bands of 15–200 Hz, a 120 s model run with `acc000.conf`
+gives ACC RMS within the range of the two on-sky runs in every band except
+100–170 Hz (12.7 against 13.1–13.5 mm/s^2), and 61 mm/s^2 in total against
+57 and 70 mm/s^2. Optical pointing above 100 Hz is negligible (0.2 mas).
 
 These values give about 15 mas RMS per axis of open-loop optical tip/tilt at
 58.6 Hz and 16 mas at 28.6 Hz. They depend on the approximate integrator
@@ -621,7 +637,8 @@ original single-mode configuration, and a single-value configuration behaves
 exactly as before.
 
 Each mode is an ordinary independent X/Y pair of the same AR(2) oscillators,
-with pole radius 0.99995 (as the 54–58 Hz modes) and its own generator seeded
+with pole radius `accelOnly.poleRadius[k]` (default 0.99995 for every mode,
+as the 54–58 Hz modes) and its own generator seeded
 with `accelOnly.seed + k` (default seed 11). A mode's sequence therefore depends
 only on its own frequency, amplitude and seed: adding, removing or reordering
 other entries does not change it, and each run is bitwise reproducible. The
