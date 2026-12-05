@@ -147,6 +147,49 @@ TEST_CASE( "accelSim optical coupling and independent disturbance", "[accelSim][
     REQUIRE( std::abs( cross ) < .99 * std::sqrt( power * extra ) ); // Not a copy of the sensed realization.
 }
 
+/** \brief Configured prominent modes replace the notebook's 14, take couplings in configured order, and keep the
+ * weak population.
+ * \ingroup accelSim_unit_test
+ */
+TEST_CASE( "accelSim configured prominent modes", "[accelSim][model][optical]" )
+{
+    const std::vector<modeSpec> prominent{ { 58.6, .0054, .99997, 1, 1 }, { 28.6, .004, .99997, 1, 1 } };
+    const auto                  specs    = referenceModes( 123, { .4, 1, .1 }, prominent );
+    const auto                  notebook = referenceModes( 123 );
+
+    REQUIRE( specs.size() == 202 );
+    REQUIRE( specs.front().m_frequency == 28.6 ); // Sorted by frequency, as the notebook population.
+    REQUIRE( specs.front().m_opticalCoupling == 1 );
+    REQUIRE( specs.front().m_r == .99997 );
+    REQUIRE( specs[1].m_frequency == 58.6 );
+    REQUIRE( specs[1].m_opticalCoupling == .4 ); // Couplings follow the configured order, not the sorted one.
+
+    for( const auto &spec : specs ) // The weak population is unchanged and shares the last coupling.
+    {
+        if( spec.m_frequency >= 100 )
+        {
+            REQUIRE( spec.m_opticalCoupling == .1 );
+            REQUIRE( std::find_if( notebook.begin(),
+                                   notebook.end(),
+                                   [&]( const modeSpec &s )
+                                   {
+                                       return s.m_frequency == spec.m_frequency && s.m_accelRms == spec.m_accelRms;
+                                   } ) != notebook.end() );
+        }
+    }
+
+    REQUIRE_THROWS( referenceModes( 123, std::vector<double>( 15, 1 ), prominent ) );
+    REQUIRE( referenceModes( 123, { .5 }, prominent ).back().m_opticalCoupling == .5 );
+
+    parameters config;
+    config.m_fps = 8000;
+    model simulation;
+    simulation.configure( config, specs );
+    REQUIRE( simulation.m_modes.size() == 202 );
+    REQUIRE_THROWS( model().configure( config, referenceModes( 123, {}, { { 4500, .001, .9999, 1, 1 } } ) ) );
+    REQUIRE_THROWS( model().configure( config, referenceModes( 123, {}, { { 50, .001, 1, 1, 1 } } ) ) );
+}
+
 /** \brief Runtime optical controls change later DM pointing only, without restarting or perturbing ACC values.
  * \ingroup accelSim_unit_test
  */
@@ -1544,6 +1587,24 @@ TEST_CASE( "accelSim example configuration", "[accelSim][app]" )
     REQUIRE( app.m_parameters.m_accelOnlyFrequencies == std::vector<double>{ 50, 70 } );
     REQUIRE( app.m_parameters.m_accelOnlyAmplitudes == std::vector<double>{ .01, .02 } );
     REQUIRE( app.m_parameters.m_accelOnlySeed == 5 );
+    {
+        std::ofstream file( overrideFile );
+        file
+            << "[sim]\nfps=4000\n[modes]\nfrequency=58.6, 28.6\namplitude=0.0059, 0.0038\npoleRadius=0.99998, 0.99997\n"
+               "[optical]\ncoupling=1, 0.41, 0.006\n";
+    }
+    app.config.readConfig( overrideFile );
+    REQUIRE( app.loadConfigImpl( app.config ) == 0 );
+    REQUIRE( app.m_prominentModes.size() == 2 );
+    REQUIRE( app.m_model.m_modes.size() == 202 );
+    REQUIRE( app.m_model.m_modes.front().m_spec.m_frequency == 28.6 );
+    REQUIRE( app.m_model.m_modes.front().m_spec.m_opticalCoupling == .41 );
+    {
+        std::ofstream file( overrideFile );
+        file << "[modes]\nfrequency=58.6, 28.6\namplitude=0.0059\npoleRadius=0.99998, 0.99997\n";
+    }
+    app.config.readConfig( overrideFile );
+    REQUIRE( app.loadConfigImpl( app.config ) < 0 ); // One amplitude per frequency.
     {
         std::ofstream file( overrideFile );
         file << "[accel]\nnumChannels=3\n";

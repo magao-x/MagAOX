@@ -102,12 +102,16 @@ struct mode
     std::array<oscillator, 2> m_axes;           ///< Independent X and Y oscillators.
 };
 
-/// Construct the notebook's 14 prominent and 200 weak modes once.
-/** The optical couplings are empty (all 1), one value for all modes, or 15 values: the 14 prominent modes in
- * notebook order (11 to 300 Hz), then one value shared by the 200 weak modes. Each must be in [0,1].
+/// Construct the prominent modes and the notebook's 200 weak modes once.
+/** The prominent modes are the notebook's 14 (11 to 300 Hz) unless \p prominent is non-empty, in which case it
+ * replaces them. The optical couplings are empty (all 1), one value for all modes, or one value per prominent mode
+ * in the given order (notebook order by default) followed by one value shared by the 200 weak modes. Each must be in
+ * [0,1].
  */
-std::vector<modeSpec> referenceModes( uint64_t                   seed /**< [in] mode-parameter seed */,
-                                      const std::vector<double> &coupling = {} /**< [in] optical couplings */ );
+std::vector<modeSpec> referenceModes( uint64_t                     seed /**< [in] mode-parameter seed */,
+                                      const std::vector<double>   &coupling = {} /**< [in] optical couplings */,
+                                      const std::vector<modeSpec> &prominent =
+                                          {} /**< [in] replacement prominent modes; empty keeps the notebook's 14 */ );
 
 /// Convert one arcsecond of pointing to acceleration for a mode.
 double accelerationFactor( double frequency /**< [in] frequency in Hz */,
@@ -399,10 +403,9 @@ inline double accelerationFactor( double frequency, double leverArm )
     return -( 2 * pi * frequency ) * ( 2 * pi * frequency ) * leverArm * arcsecToRad;
 }
 
-inline std::vector<modeSpec> referenceModes( uint64_t seed, const std::vector<double> &coupling )
+inline std::vector<modeSpec>
+referenceModes( uint64_t seed, const std::vector<double> &coupling, const std::vector<modeSpec> &prominent )
 {
-    if( coupling.size() > 1 && coupling.size() != 15 )
-        throw std::invalid_argument( "optical coupling needs 0, 1, or 15 values" );
     std::vector<modeSpec>                  specs{ { 11, .00025, .9999999, .05, .05 },
                                                   { 14, .00025, .9999999, .05, .05 },
                                                   { 17, .00025, .9999999, .05, .05 },
@@ -417,6 +420,15 @@ inline std::vector<modeSpec> referenceModes( uint64_t seed, const std::vector<do
                                                   { 120, .008, .998, 1, 1 },
                                                   { 220, .015, .996, 1, 1 },
                                                   { 300, .018, .995, 1, 1 } };
+    if( !prominent.empty() )
+    {
+        specs = prominent;
+    }
+    const size_t numProminent = specs.size();
+    if( coupling.size() > 1 && coupling.size() != numProminent + 1 )
+    {
+        throw std::invalid_argument( "optical coupling needs 0, 1, or one value per prominent mode plus one" );
+    }
     std::mt19937_64                        rng( seed );
     std::uniform_real_distribution<double> frequency( 100, 900 ), amplitude( .0005, .002 );
     std::array<double, 200>                frequencies;
@@ -428,7 +440,7 @@ inline std::vector<modeSpec> referenceModes( uint64_t seed, const std::vector<do
         specs.push_back( { f, amplitude( rng ) * ( .5 + 2 * envelope ), .998 - ( f - 100 ) / 800 * .006, .01, .01 } );
     }
     for( size_t n = 0; n < specs.size() && !coupling.empty(); ++n ) // Prominent modes precede the weak population.
-        specs[n].m_opticalCoupling = coupling[coupling.size() == 1 ? 0 : std::min<size_t>( n, 14 )];
+        specs[n].m_opticalCoupling = coupling[coupling.size() == 1 ? 0 : std::min( n, numProminent )];
     std::sort( specs.begin(),
                specs.end(),
                []( const modeSpec &a, const modeSpec &b ) { return a.m_frequency < b.m_frequency; } );
