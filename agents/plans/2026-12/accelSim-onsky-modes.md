@@ -65,9 +65,29 @@ within the two runs' range in every band except 100-170 Hz (12.7 vs 13.1-13.5 mm
 (sky 57 and 70). The 8 kHz windshake record (2026-11-25) shows the native floor rising above 2 kHz (to ~7e-6 at
 3-4 kHz); after the 4:1 average that folds in at <5% of the floor, so it is not modeled.
 
+## Coherent modes above 100 Hz
+
+On sky ~20% of the 100-150 Hz FLOWFS residual (0.7 mas/axis) is ACC-coherent (coherence 0.3-0.6, 99% noise level
+0.06); above 150 Hz only 2-3%. Four features (116-123, 128.5-137.5, 141.5-147.5, 148-151 Hz) became `[modes]` with
+optical coupling, fitted per run (4096-sample segments): ACC RMS = band power above `noisePSD` corrected for the 4:1
+block average; frequency and FWHM from the power-weighted excess; open-loop optical = ACC-coherent FLOWFS power /
+|1/(1+L)|^2 (0.6-1.0 here) times P_acc/(P_acc - noise) to undo the bias of a noisy ACC on coherence.
+
+| mode [Hz] | ACC RMS [mm/s^2] | FWHM [Hz] | coupling (L = 0.6 m), run 08:15 / 08:03 |
+|---|---|---|---|
+| 120.7 | 1.0 | 2.7 | 1.75 / 3.83 -> capped at 1.0 |
+| 133.7 | 3.5 | 5.7 | 0.37 / 0.36 |
+| 145.2 | 4.3 | 4.1 | 0.15 / 0.26 |
+| 149.4 | 2.5 | 1.4 | 0.30 / 0.27 |
+
+The ACC-only fit was redone with these four subtracted (42 modes from 177.2 Hz). A 120 s run gives 0.9 mas/axis of
+open-loop optical pointing at 100-150 Hz (0.50, 0.50, 0.32, 0.25 mas per feature, against fits of 1.6, 0.61, 0.36,
+0.27) and ACC coherence 0.41-0.61 at 129-150 Hz, as on sky; the ACC matches every band (100-150 Hz: 11.6 vs 11.4-11.8
+mm/s^2).
+
 ## Open items
 
 - Validate in the lab: close the integrator (gain 0.5) on the injected disturbance and compare the FLOWFS PSD and the
   ACC/FLOWFS coherence with the on-sky runs; adjust couplings if the integrator model is off near 55-60 Hz.
-- Optical lines without ACC coherence (40, 49, 191 Hz in FLOWFS) are not modeled.
+- Optical lines without ACC coherence (40, 49, 191, 221 Hz in FLOWFS, and most of the 120 Hz line) are not modeled.
 - The app-level `[modes]` parsing test needs flatlogs and was not run on macOS; the model tests pass.

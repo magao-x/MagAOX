@@ -539,24 +539,35 @@ are startup-only.
   0.5 at 2 kHz, 1.7 frames of delay). The open-loop motion per unit acceleration
   corresponds to an effective lever arm of 0.6–1.7 m, so `leverArm=0.6` keeps
   every coupling in [0,1]: 0.41 (28.6 Hz), 0.99 (55.8 Hz), 1.0 (58.6 Hz) and
-  0.75 (66.1 Hz). The weak-mode coupling 0.006 keeps the weak modes' optical
-  pointing at its previous level (0.1 at `leverArm=10`), because on sky the
-  ACC above 100 Hz is barely coherent with FLOWFS.
+  0.75 (66.1 Hz). The weak-mode coupling is unused with `modes.weakScale=0`.
+- **Coherent modes above 100 Hz.** Between 116 and 151 Hz about 20% of the
+  FLOWFS residual (0.7 mas per axis) is coherent with the ACC, in four broader
+  features: 120.7, 133.7, 145.2 and 149.4 Hz (FWHM 1.4–5.7 Hz, coherence
+  0.3–0.6). Above 150 Hz only 2–3% is coherent. These four are `[modes]`
+  entries, so the DM and WFS see them. Here the ACC is only 1–4 times its
+  noise floor, which biases the coherent FLOWFS power low by
+  P_acc/(P_acc - noise); the couplings include that correction: 0.36
+  (133.7 Hz), 0.21 (145.2 Hz) and 0.28 (149.4 Hz), consistent between the two
+  runs. At 120.7 Hz the ACC barely sees a strong FLOWFS line and the fit gives
+  1.8–3.8, so the coupling is capped at 1 and the mode injects about 0.5 of the
+  ~1.6 mas of ACC-coherent motion the fit implies.
 - **ACC-only modes** reproduce the on-sky ACC above 100 Hz, which has little
   or no FLOWFS coherence. `modes.weakScale=0` removes the notebook's random
   weak modes, whose 100–400 Hz hump is not seen on sky. The 42.6 Hz line is
-  kept, and the 100–1000 Hz excess over `sensor.noisePSD` is fitted with
+  kept, and the 100–1000 Hz excess over `sensor.noisePSD` and the coherent
+  `[modes]` above 100 Hz is fitted with
   non-negative least squares as a sum of AR(2) resonances: lines at every
   peak at least twice the floor (widths 0.05, 0.5 and 2 Hz), plus broad
   components (30 Hz wide every 10 Hz, 100 Hz wide every 25 Hz). The fit
   includes the 4-sample average to 2 kHz, is weighted by the inverse PSD, and
   keeps the components holding 98% of the fitted variance, merging those at
-  the same frequency: 44 modes, led by 177.2 Hz (13 mm/s^2).
+  the same frequency: 42 modes from 177.2 Hz (13 mm/s^2) up.
 
-Over 1–1000 Hz in bands of 15–200 Hz, a 120 s model run with `acc000.conf`
-gives ACC RMS within the range of the two on-sky runs in every band except
-100–170 Hz (12.7 against 13.1–13.5 mm/s^2), and 61 mm/s^2 in total against
-57 and 70 mm/s^2. Optical pointing above 100 Hz is negligible (0.2 mas).
+A 120 s model run with `acc000.conf` gives ACC RMS within or at the edge of
+the range of the two on-sky runs in every band from 1 to 1000 Hz (100–150 Hz:
+11.6 against 11.4–11.8 mm/s^2) and 61 mm/s^2 in total against 57 and 70 mm/s^2.
+Its open-loop optical pointing at 100–150 Hz is 0.9 mas per axis, with ACC
+coherence 0.4–0.6 at 129–150 Hz as on sky; above 150 Hz it is negligible.
 
 These values give about 15 mas RMS per axis of open-loop optical tip/tilt at
 58.6 Hz and 16 mas at 28.6 Hz. They depend on the approximate integrator
