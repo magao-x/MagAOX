@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Iterable
 import datetime
 from datetime import timezone
@@ -7,13 +8,11 @@ import pathlib
 import re
 import itertools
 
-from psycopg.types.json import Jsonb
-import orjson
-
 import psycopg
 from psycopg import sql
 from tqdm import tqdm
 
+from .log_tables import LogTable
 from .records import Telem, FileOrigin, FileReplica, FileIngestTime, UserLog
 from ..utils import creation_time_from_filename, parse_iso_datetime_as_utc
 
@@ -23,26 +22,24 @@ INGEST_IDENTIFY_FILES_BATCH_SIZE = 500
 TELEM_BATCH_SIZE = 5_000
 FILE_ORIGINS_BATCH_SIZE = 5_000
 
-def batch_user_log(conn: psycopg.Connection, records: list[UserLog]):
-    cur = conn.cursor()
-    with conn.transaction():
-        cur.executemany('''
-            INSERT INTO user_log (ts, device, ec, msg)
-            VALUES (%s, %s, %s, %s::JSONB)
-            ON CONFLICT (ts, device) DO NOTHING;
-            ''', [(rec.ts, rec.device, rec.ec, orjson.dumps(rec.msg).decode('utf8')) for rec in records])
-        log.debug(f"Inserted {len(records)} user_logs into database")
+def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], records: list[Telem | UserLog]):
+    '''Insert records into the table for their event code, skipping event codes without one'''
+    by_ec = defaultdict(list)
+    for rec in records:
+        by_ec[rec.ec].append(rec)
 
-
-def batch_telem(conn: psycopg.Connection, records: list[Telem]):
     cur = conn.cursor()
-    for record_batch in itertools.batched(records, TELEM_BATCH_SIZE):
-        with conn.transaction():
-            cur.executemany(f'''
-                INSERT INTO telem (ts, device, msg, ec)
-                VALUES (%s, %s, %s::JSONB, %s)
-                ON CONFLICT (device, ts) DO NOTHING;
-                ''', [(rec.ts, rec.device, Jsonb(rec.msg, dumps=orjson.dumps), rec.ec) for rec in record_batch])
+    for ec, ec_records in by_ec.items():
+        if ec not in tables:
+            # telemetry should always have a table, other logs are only stored when configured
+            log.log(logging.WARNING if ec.startswith('telem_') else logging.DEBUG,
+                    f"Skipping {len(ec_records)} {ec} record{'s' if len(ec_records) != 1 else ''} with no table")
+            continue
+
+        table = tables[ec]
+        for record_batch in itertools.batched(ec_records, TELEM_BATCH_SIZE):
+            with conn.transaction():
+                cur.executemany(table.insert_sql(), [table.row(rec) for rec in record_batch])
 
 def batch_file_origins(conn: psycopg.Connection, records: list[FileOrigin]):
     cur = conn.cursor()
