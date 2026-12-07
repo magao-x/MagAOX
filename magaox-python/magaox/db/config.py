@@ -8,7 +8,6 @@ import psycopg
 import psycopg.rows
 import xconf
 
-from magaox.indi.device import BaseConfig as IndiDeviceBaseConfig
 from ..constants import DEFAULT_DATA_DIRS, DEFAULT_PREFIX
 from .log_tables import LogTable, load_log_tables
 
@@ -18,7 +17,6 @@ __all__ = [
     'DEFAULT_DATA_DIRS',
     'DbConfig',
     'BaseConfig',
-    'BaseDbDeviceConfig',
 ]
 
 SETUP_USERS_SQL_PATH = pathlib.Path(__file__).parent / 'sql' / 'setup_users.sql'
@@ -91,9 +89,3 @@ class BaseConfig:
 
     def log_tables(self) -> dict[str, LogTable]:
         return load_log_tables(self.schema_folder, self.log_codes_file, self.extra_log_codes)
-
-@xconf.config
-class BaseDbDeviceConfig(BaseConfig, IndiDeviceBaseConfig):
-    '''Base config for devices accessing the telem db
-    '''
-    pass

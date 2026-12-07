@@ -4,6 +4,9 @@
 
 > Now we need to make the telem backfill step fill the per-telem-type tables and retire the all-in-one telem table.
 
+> we want to move from an indi app to a system service for the telem follow/ingest. if you're touching
+> apps/dbIngest it's a good time to finish that move into the commands in magaox-python.
+
 Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum` (PR #498), which made
 `fbs_to_sql` handle every schema in `libMagAOX/logger/types/schemas/`.
 
@@ -32,7 +35,7 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
   - JSONB columns (deeper nesting, vectors of structs) are written with `orjson`, which turns NaN into `null`.
   - Keys in the JSON with no column are dropped (e.g. the derived `average` that `telem_pupilfit` appends).
 - `magaox/db/config.py`: `BaseConfig` gains `schema_folder` (moved from `Setup`), `log_codes_file`,
-  `extra_log_codes`, and `log_tables()`, so `setup`, `backfill`, and the `dbIngest` app share the table set.
+  `extra_log_codes`, and `log_tables()`, so `setup`, `backfill`, and `ingest` share the table set.
 - `magaox/db/ingest.py`: `batch_telem` and `batch_user_log` are replaced by `batch_log_records`, which groups records
   by event code.  Records with no table are skipped, with a warning for `telem_*` codes (schema folder older than
   logdump) and at debug level otherwise.  This also fixes `batch_user_log`, which inserted `(ec, msg)` columns into
@@ -41,10 +44,35 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
   to `telem_observer`.  `00-setup_tables_and_indices.sql` no longer creates `telem`; `observations_between()` and
   the `observations` view (now `CREATE OR REPLACE`) read `telem_observer`.  The commented-out dynamic views over
   `telem` were removed since their names now belong to real tables.
-- `apps/dbIngest/xapp/dbIngest.py` (the live ingest app) uses `batch_log_records` for telemetry and user logs.
+- Live ingest uses `batch_log_records` for telemetry and user logs (see below).
 - `magaox.db.fetch()` now requires `ec` and selects a column by its flattened name.
 - `xquicklook` `repack_telem` lists the `telem\_%` tables, and `row_to_msg` rebuilds the nested message from the
   `parent__child` columns (converting NUMERIC back to int) so the zarr layout is unchanged.
+
+## Live ingest as a service
+
+The `dbIngest` INDI app (`apps/dbIngest`) is replaced by `xtelemdb ingest` (`magaox/db/commands/ingest.py`, which
+was a stale, unimportable copy of the app), meant to run under systemd.
+
+- Same behavior: follows `.bintel` for every device in `proclist_$MAGAOX_ROLE.txt` and `.binlog` for
+  `user_log_devices` (default `observers`, previously hardcoded) with `logdump -f`, watches the data directories for
+  new and modified files, and batches inserts into every configured database, reconnecting after failures.
+- The INDI `last_update` / `records` properties are replaced by an info log line every `status_interval_sec`.
+- The three copies of the watchdog/reconnect block are one `_batch` helper.  The query watchdog now uses
+  `query_timeout_sec` (the app hardcoded 30 s) and is stopped when a batch fails, rather than running out its timeout
+  before the next batch.  A connection awaiting reconnect is skipped instead of reused.
+- `BaseDbDeviceConfig` is removed with the app; `magaox.db.config` no longer imports `magaox.indi`.
+- `dbIngest` is removed from `pythonapps_basic` and `apps_rtcicc` in the top-level `Makefile`.
+
+Outside this repository:
+
+- magao-x-setup: a `systemd_units/xtelemdb_ingest.service` like `lookyloo.service`, with
+  `ExecStart=/opt/conda/envs/xpy3_13/bin/xtelemdb ingest -c /opt/MagAOX/config/dbIngest${MAGAOX_ROLE}.conf`,
+  `Restart=always`, and `MAGAOX_ROLE` from a drop-in override (the pattern commented out in
+  `configure_startup_services.sh`), installed and enabled on AOC, ICC, and RTC.
+- magao-x-config: remove the `dbIngest*` lines from `proclist_{AOC,ICC,RTC}.txt` and from the `drivers=` lists in
+  `isAOC.conf`, `isICC.conf`, and `isRTC.conf`.  `dbIngest{AOC,ICC,RTC}.conf` (`[databases.default] host`) work
+  unchanged as the service config, and could be renamed.
 
 ## Re-backfill procedure
 
@@ -54,7 +82,8 @@ Per database:
    they hold no data (nothing wrote to them before this change).  `CREATE TABLE IF NOT EXISTS` will not update them.
 2. `xtelemdb setup` to create the tables, index, function, and view.
 3. Clear ingest records so backfill revisits every file: `TRUNCATE file_ingest_times;`
-4. Restart `dbIngest` with the new code so live telemetry lands in the new tables.
+4. Replace the `dbIngest` INDI app with the `xtelemdb ingest` service (below) so live telemetry lands in the new
+   tables.
 5. On each host with telemetry: `xtelemdb backfill`.
 6. Once the new tables are checked, `DROP TABLE telem;`
 
@@ -64,6 +93,9 @@ Per database:
   and within Postgres's 63-byte limit.  Generated SQL is unchanged by the `Column` refactor.
 - Row extraction checked offline on logdump-style JSON: struct arrays, NaN, absent optional structs, ulong max,
   enum identifiers, `user_log`, and skipping of `text_log` and unknown `telem_*` codes.
+- `xtelemdb ingest` run end to end against a fake `logdump`, a temporary proclist and data directory, and a stub
+  connection: telemetry, `user_log`, and file events were inserted and `text_log` skipped.  Reconnect after a failed
+  batch checked the same way.
 - Not yet run against a real PostgreSQL server: no local server was available.
 
 ## Follow-ups
@@ -71,6 +103,4 @@ Per database:
 - Backfill reads only `.bintel`, so historical `user_log` entries (in `.binlog`) are not backfilled; only live
   ingest stores them.  `file_ingest_times` is unique on `(ts, device)`, which would collide between a device's
   `.bintel` and `.binlog` files if backfill were extended to logs.
-- `magaox/db/commands/ingest.py` is a stale copy of the `dbIngest` app that fails on import (`dbIngest` has no
-  base class) and is not exported; it should be removed.
 - The Handbook's telemetry database page (see `magaox/db/README.md`) should describe the per-code tables.
