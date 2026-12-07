@@ -95,11 +95,13 @@ class Field:
     ftype: FType
     default: Optional[str] = None  # SQL literal
     deprecated: bool = False
+    required: bool = False
 
 @dataclass
 class TableDecl:
     name: str
     fields: List[Field]
+    is_struct: bool = False
 
 @dataclass
 class EnumDecl:
@@ -138,7 +140,9 @@ class BuildSchema(Transformer):
         self._tables[str(name)] = TableDecl(str(name), real_fields)
 
     # structs flatten into columns exactly like nested tables
-    struct_decl = table_decl
+    def struct_decl(self, name, *fields):
+        self.table_decl(name, *fields)
+        self._tables[str(name)].is_struct = True
 
     def enum_decl(self, name, base, vals=None):
         # unnumbered values follow the previous value, starting from 0
@@ -200,17 +204,15 @@ class BuildSchema(Transformer):
         elif len(rest) > 2:
             raise ValueError(f"Unexpected field_decl tail: {rest!r}")
 
-        deprecated = False
-        for k, v in metadata:
-            # support (deprecated) and (deprecated:true)
-            if k == "deprecated" and (v is None or v == "TRUE"):
-                deprecated = True
+        # support (deprecated) and (deprecated:true), likewise (required)
+        flags = {k for k, v in metadata if v is None or v == "TRUE"}
 
         return Field(
             name=str(fname),
             ftype=ftype,
             default=default_sql,
-            deprecated=deprecated,
+            deprecated="deprecated" in flags,
+            required="required" in flags,
         )
 
     def user_type(self, ident):
@@ -324,7 +326,9 @@ def flatten_table(
     joiner: str = "__",
     array_mode: str = "array",  # "array" or "jsonb"
     seen: Optional[Set[str]] = None,
+    nullable: bool = False,  # an enclosing field may be absent
 ):
+    """Return (column, sql_type, default, nullable) for each leaf field of `table`."""
     prefix = prefix or []
     seen = seen or set()
     if table in seen:
@@ -354,17 +358,23 @@ def flatten_table(
         if isinstance(default, tuple):
             raise ValueError(f"Identifier default {default[1]} on non-enum field {name}")
 
+        # Scalars read back as their default when absent, and struct members are present
+        # whenever their struct is.  Any other table field (struct, table, string, vector)
+        # reads back as null unless marked (required).
+        has_default = kind == "scalar" and ty != "string"
+        f_nullable = nullable or f.deprecated or not (has_default or t.is_struct or f.required)
+
         if kind == "scalar":
-            out.append((name, sql_type_for_scalar(ty), default, f.deprecated))
+            out.append((name, sql_type_for_scalar(ty), default, f_nullable))
         elif kind == "array":
-            out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), default, f.deprecated))
+            out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), default, f_nullable))
         elif kind == "user":
-            out.extend(flatten_table(schema, ty, prefix + [f.name], joiner, array_mode, seen.copy()))
+            out.extend(flatten_table(schema, ty, prefix + [f.name], joiner, array_mode, seen.copy(), f_nullable))
         elif kind == "user_array":
             # vectors of structs/tables are stored as JSONB arrays of objects
             if ty not in schema.tables:
                 raise KeyError(f"Unknown table referenced: {ty}")
-            out.append((name, "JSONB", default, f.deprecated))
+            out.append((name, "JSONB", default, f_nullable))
         else:
             raise ValueError(f"Unknown field kind: {kind}")
     return out
@@ -384,12 +394,11 @@ def create_table_sql(table_name: str, schema: Schema, joiner: str = "__", array_
 
     lines = [f'CREATE TABLE IF NOT EXISTS "{table_name}" (']
     col_lines = []
-    for name, ty, default, deprecated in cols:
+    for name, ty, default, nullable in cols:
         pieces = [f"  {qident(name)} {ty}"]
         if default is not None:
             pieces.append(f"DEFAULT {default}")
-        # Policy: non-deprecated fields are guaranteed present
-        if not deprecated:
+        if not nullable:
             pieces.append("NOT NULL")
         col_lines.append(" ".join(pieces))
     col_lines.append("  PRIMARY KEY (ts, device)")
