@@ -91,10 +91,12 @@ IndiConnection::~IndiConnection()
         // do nothing
     }
 
-    if(m_fdOutput > 0 && m_fdOutput != STDOUT_FILENO)
+    MutexLock::AutoLock autoOut( &m_mutOutput );
+    if( m_fdOutput >= 0 && m_fdOutput != STDOUT_FILENO )
     {
         ::close( m_fdOutput );
     }
+    m_fdOutput = -1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -115,8 +117,9 @@ void IndiConnection::construct( const string &szName, const string &szVersion, c
     // These are the two descriptors we will use to talk to the outside world.
     m_fdInput = STDIN_FILENO;
 
-    // We start with STDOUT.
-    setOutputFd(STDOUT_FILENO);
+    // We start with STDOUT; no descriptor yet, so setOutputFd closes nothing.
+    m_fdOutput = -1;
+    setOutputFd( STDOUT_FILENO );
 
     // setup the signal handler.
     //::signal( SIGHUP, IndiConnection::handleSignal );
@@ -180,7 +183,9 @@ void IndiConnection::activate()
 {
     // is the thread already running?
     if( isRunning() == true )
+    {
         throw runtime_error( string( "Tried to activate when already active." ) );
+    }
 
     // Start the 'execute' thread running to perform the component.
     start( m_iCpuAffinity );
@@ -383,46 +388,52 @@ void IndiConnection::sendXml( const string &szXml ) const
 {
     MutexLock::AutoLock autoOut( &m_mutOutput );
 
-    if(m_fdOutput < 0)
+    if( m_fdOutput < 0 )
     {
         return;
     }
 
-    size_t sofar{0};
-    size_t target{szXml.length()};   // last character is usually \0
-    if (target == 0) { return; }     // do nothing if string length is 0
-    if (!szXml[target-1]) { --target; } // send final char if non-\0
+    size_t sofar{ 0 };
+    size_t target{ szXml.length() }; // last character is usually \0
+    if( target == 0 )
+    {
+        return;
+    } // do nothing if string length is 0
+    if( !szXml[target - 1] )
+    {
+        --target;
+    } // send final char if non-\0
 
     // Never block on a FIFO whose reader is gone or stuck: wait briefly for room,
     // then drop whole messages until there is room again.
-    int capacity = m_oOutputIsFifo ? ::fcntl(m_fdOutput, F_GETPIPE_SZ) : -1;
-    if (capacity > 0 && target <= (size_t)capacity)
+    int capacity = m_oOutputIsFifo ? ::fcntl( m_fdOutput, F_GETPIPE_SZ ) : -1;
+    if( capacity > 0 && target <= (size_t)capacity )
     {
-        int queued = 0;
+        int queued   = 0;
         int waitedMs = 0;
-        while (::ioctl(m_fdOutput, FIONREAD, &queued) == 0 && target > (size_t)(capacity - queued))
+        while( ::ioctl( m_fdOutput, FIONREAD, &queued ) == 0 && target > (size_t)( capacity - queued ) )
         {
-            if (m_oOutputStalled || waitedMs >= OutputWaitMs)
+            if( m_oOutputStalled || waitedMs >= OutputWaitMs )
             {
                 m_oOutputStalled = true;
                 ++m_nOutputDrops;
                 return;
             }
-            ::usleep(1000);
+            ::usleep( 1000 );
             ++waitedMs;
         }
         m_oOutputStalled = false;
     }
 
-    while (sofar < target)
+    while( sofar < target )
     {
         int writ;
-        writ = ::write(m_fdOutput, szXml.c_str()+sofar, target-sofar);
-        if (writ < 0 && errno == EINTR)
+        writ = ::write( m_fdOutput, szXml.c_str() + sofar, target - sofar );
+        if( writ < 0 && errno == EINTR )
         {
             continue;
         }
-        if (writ < 1)
+        if( writ < 1 )
         {
             break;
         }
@@ -468,9 +479,21 @@ void IndiConnection::setInputFd( const int &iFd )
 
 void IndiConnection::setOutputFd( const int &iFd )
 {
+    MutexLock::AutoLock autoOut( &m_mutOutput );
+
+    if( iFd != m_fdOutput )
+    {
+        if( m_fdOutput >= 0 && m_fdOutput != STDOUT_FILENO )
+        {
+            ::close( m_fdOutput );
+        }
+
+        m_fdOutput = iFd;
+    }
+
+    // sendXml never blocks on a FIFO: note whether this is one, and that it is not stalled
     struct stat st;
-    m_fdOutput = iFd;
-    m_oOutputIsFifo = iFd >= 0 && ::fstat( iFd, &st ) == 0 && S_ISFIFO( st.st_mode );
+    m_oOutputIsFifo  = iFd >= 0 && ::fstat( iFd, &st ) == 0 && S_ISFIFO( st.st_mode );
     m_oOutputStalled = false;
 }
 

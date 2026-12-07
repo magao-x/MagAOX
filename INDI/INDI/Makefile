@@ -7,7 +7,7 @@ LILXMLDIR=../liblilxml
 CFLAGS = -O0
 all: indiserver getINDI setINDI evalINDI
 
-indiserver: strcat_varargs.c strcat_varargs.h open_named_fifo.c open_named_fifo.h config.h indiapi.h indidevapi.h fq.c fq.h dumpis.c $(LILXMLDIR)/liblilxml.a indiserver.c
+indiserver: indiapi.h fq.h fq.c $(LILXMLDIR)/liblilxml.a indiserver.c
 	$(CC) $(CFLAGS) -DGIT_TAG_STRING='"$(shell git describe --tags)"' -o $@ -I$(LILXMLDIR) indiserver.c fq.c $(LILXMLDIR)/liblilxml.a -lpthread
 
 
@@ -30,5 +30,5 @@ install: all
 	sudo ln -sf $(BIN_PATH)/evalINDI /usr/local/bin/evalINDI
 
 clean:
-	rm -f indiserver getINDI setINDI evalINDI old*.indiserver
+	rm -f indiserver getINDI setINDI evalINDI
 	rm -f *.o
