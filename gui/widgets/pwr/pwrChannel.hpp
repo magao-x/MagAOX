@@ -5,6 +5,7 @@
 #define xqt_pwrChannel_hpp
 
 #include <string>
+#include <vector>
 
 #include <QWidget>
 #include <QSlider>
@@ -40,9 +41,10 @@ class pwrChannel : public QWidget
 
     QSlider *m_channelSwitch{ nullptr }; ///< The widget providing user control
 
-    pwrChState m_swTarget{ pwrChState::Unk }; ///< Requested target used to complete a pending command.
+    pwrChState m_swTarget{ pwrChState::Unk }; ///< Endpoint requested by the pending local command.
 
-    pwrChState m_setSwitchState{ pwrChState::Unk }; ///< Last displayed observation, or Unk while unavailable.
+    pwrChState m_observedState{
+        pwrChState::Unk }; ///< Latest reported channel state, including while a command is pending.
 
     bool m_changing{ false }; ///< Whether a local command is waiting for its target or timeout.
 
@@ -84,12 +86,9 @@ class pwrChannel : public QWidget
     /// Get the slider position as Off (0) or On (2), using the existing threshold.
     int switchState();
 
-    /// Store the target used to complete a pending local command.
-    void switchTarget( pwrChState swstate /**< [in] Received target state. */ );
-
     /// Display a recognized observation or disable the slider for an unknown state.
     /** Unknown observations cancel command waits without moving the slider or confirming the target.
-     * Recognized observations restore control subject to the existing pending-command wait.
+     * A matching endpoint completes a pending command. Int is displayed at the midpoint.
      */
     void switchState( pwrChState swstate /**< [in] Received observed state. */ );
 
@@ -128,13 +127,13 @@ class pwrChannel : public QWidget
 
   public slots:
 
-    /// Dispatch a user-requested state change only while the slider is enabled.
+    /// Dispatch a user-requested endpoint change or restore the observed position after release.
     void sliderReleased();
 
-    /// Stop the command timeout and clear the local waiting flag.
+    /// Stop the command timeout and clear the pending local command.
     void noTimeOut();
 
-    /// End a command wait and restore the last displayed observation, keeping unknown states disabled.
+    /// End a command wait and restore the latest observation, keeping unknown states disabled.
     void timeOut();
 
   signals:
@@ -199,60 +198,35 @@ int pwrChannel::switchState()
     return 0;
 }
 
-void pwrChannel::switchTarget( pwrChState swstate )
-{
-    m_swTarget = swstate;
-}
-
 void pwrChannel::switchState( pwrChState swstate )
 {
     if( swstate != pwrChState::On && swstate != pwrChState::Off && swstate != pwrChState::Int )
     {
         noTimeOut();
-        m_setSwitchState = pwrChState::Unk;
+        m_observedState = pwrChState::Unk;
         m_channelSwitch->setEnabled( false );
         return;
     }
 
-    if( m_swTarget == pwrChState::Unk )
-    {
-        m_swTarget = swstate;
-    }
+    m_observedState = swstate;
 
-    if( swstate != m_swTarget && m_changing )
-    {
-        m_channelSwitch->setEnabled( false );
-        if( swstate == pwrChState::Int )
-        {
-            m_channelSwitch->setSliderPosition( m_channelSwitch->minimum() +
-                                                0.5 * ( m_channelSwitch->maximum() - m_channelSwitch->minimum() ) );
-            m_setSwitchState = pwrChState::Int;
-        }
-
-        return;
-    }
-
-    if( swstate == pwrChState::On )
-    {
-        m_channelSwitch->setSliderPosition( m_channelSwitch->maximum() );
-        m_setSwitchState = pwrChState::On;
-        m_channelSwitch->setEnabled( true );
-        emit switchTargetReached();
-    }
-    else if( swstate == pwrChState::Int )
+    if( swstate == pwrChState::Int )
     {
         m_channelSwitch->setSliderPosition( m_channelSwitch->minimum() +
                                             0.5 * ( m_channelSwitch->maximum() - m_channelSwitch->minimum() ) );
-        m_setSwitchState = pwrChState::Int;
-        m_channelSwitch->setEnabled( true );
+        m_channelSwitch->setEnabled( !m_changing );
+        return;
     }
-    else if( swstate == pwrChState::Off )
+
+    if( m_changing && swstate != m_swTarget )
     {
-        m_channelSwitch->setSliderPosition( m_channelSwitch->minimum() );
-        m_setSwitchState = pwrChState::Off;
-        m_channelSwitch->setEnabled( true );
-        emit switchTargetReached();
+        return;
     }
+
+    m_channelSwitch->setSliderPosition( swstate == pwrChState::On ? m_channelSwitch->maximum()
+                                                                  : m_channelSwitch->minimum() );
+    m_channelSwitch->setEnabled( true );
+    emit switchTargetReached();
 }
 
 inline bool pwrChannel::changing()
@@ -331,58 +305,56 @@ void pwrChannel::sliderReleased()
         return;
     }
 
-    if( m_setSwitchState != pwrChState::On )
+    const int position = m_channelSwitch->sliderPosition() - m_channelSwitch->minimum();
+    const int travel   = m_channelSwitch->maximum() - m_channelSwitch->minimum();
+
+    if( m_observedState != pwrChState::On && position > 0.8 * travel )
     {
-        if( m_channelSwitch->sliderPosition() >
-            m_channelSwitch->minimum() + 0.8 * ( m_channelSwitch->maximum() - m_channelSwitch->minimum() ) )
-        {
-            m_channelSwitch->setEnabled( false );
-            m_changing = true;
-            m_timer->start( m_onTimeout );
-            emit switchOn( m_channelName );
-        }
-        else
-        {
-            switchState( pwrChState::Off );
-        }
+        m_swTarget = pwrChState::On;
+    }
+    else if( m_observedState != pwrChState::Off && position < 0.2 * travel )
+    {
+        m_swTarget = pwrChState::Off;
     }
     else
     {
-        if( m_channelSwitch->sliderPosition() <
-            m_channelSwitch->minimum() + 0.2 * ( m_channelSwitch->maximum() - m_channelSwitch->minimum() ) )
-        {
-            m_channelSwitch->setEnabled( false );
-            m_changing = true;
-            m_timer->start( m_offTimeout );
-            emit switchOff( m_channelName );
-        }
-        else
-        {
-            switchState( pwrChState::On );
-        }
+        switchState( m_observedState );
+        return;
+    }
+
+    m_changing = true;
+    m_channelSwitch->setEnabled( false );
+
+    if( m_swTarget == pwrChState::On )
+    {
+        m_timer->start( m_onTimeout );
+        emit switchOn( m_channelName );
+    }
+    else
+    {
+        m_timer->start( m_offTimeout );
+        emit switchOff( m_channelName );
     }
 }
 
 void pwrChannel::noTimeOut()
 {
     m_changing = false;
+    m_swTarget = pwrChState::Unk;
     m_timer->stop();
 }
 
 void pwrChannel::timeOut()
 {
-    m_changing = false;
-    m_swTarget = m_setSwitchState;
-    switchState( m_setSwitchState );
+    noTimeOut();
+    switchState( m_observedState );
 }
 
 void pwrChannel::onDisconnect()
 {
-    m_timer->stop();
-    m_changing       = false;
-    m_swTarget       = pwrChState::Unk;
-    m_setSwitchState = pwrChState::Unk;
-    m_isToggle       = false;
+    noTimeOut();
+    m_observedState = pwrChState::Unk;
+    m_isToggle      = false;
     m_outlets.clear();
     m_onDelay    = 1000;
     m_onTimeout  = 6000;
