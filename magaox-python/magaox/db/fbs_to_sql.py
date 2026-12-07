@@ -14,9 +14,11 @@ namespace_decl: "namespace" dotted_ident ";"
 dotted_ident: IDENT ("." IDENT)*
 
 decl: table_decl
+    | struct_decl
     | root_decl
 
 table_decl: "table" IDENT "{" field_decl* "}"
+struct_decl: "struct" IDENT "{" field_decl* "}"
 
 field_decl: IDENT ":" ftype default_value? metadata? ";"
 default_value: "=" scalar
@@ -31,6 +33,7 @@ meta_entry: IDENT (":" scalar)?
 
 // arrays you mentioned: [string], [float], [long], etc.
 array_type: "[" scalar_type "]"
+          | "[" IDENT "]"   -> user_array_type
 
 scalar_type: "bool"        -> t_bool
            | "byte"        -> t_byte
@@ -77,7 +80,7 @@ BLOCK_COMMENT: /\/\*[\s\S]*?\*\//
 """
 
 # ftype kinds:
-# ("scalar", "int"), ("user", "TempCtrl"), ("array", "string")
+# ("scalar", "int"), ("user", "TempCtrl"), ("array", "string"), ("user_array", "TempCtrl")
 FType = Tuple[str, str]
 
 @dataclass(frozen=True)
@@ -119,6 +122,9 @@ class BuildSchema(Transformer):
         # Filter out anything that's not a Field (shouldn't happen, but safe)
         real_fields = [f for f in fields if isinstance(f, Field)]
         self._tables[str(name)] = TableDecl(str(name), real_fields)
+
+    # structs flatten into columns exactly like nested tables
+    struct_decl = table_decl
 
     # --- metadata -> list[(key, value_sql_or_None)]
     def metadata(self, entries=None):
@@ -181,6 +187,9 @@ class BuildSchema(Transformer):
         if kind != "scalar":
             raise ValueError("Only arrays of scalar types supported here.")
         return ("array", ty)
+
+    def user_array_type(self, ident):
+        return ("user_array", str(ident))
 
     # scalar types -> ("scalar", name)
     def t_bool(self):    return ("scalar", "bool")
@@ -303,6 +312,11 @@ def flatten_table(
             out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), f.default, f.deprecated))
         elif kind == "user":
             out.extend(flatten_table(schema, ty, prefix + [f.name], joiner, array_mode, seen.copy()))
+        elif kind == "user_array":
+            # vectors of structs/tables are stored as JSONB arrays of objects
+            if ty not in schema.tables:
+                raise KeyError(f"Unknown table referenced: {ty}")
+            out.append((name, "JSONB", f.default, f.deprecated))
         else:
             raise ValueError(f"Unknown field kind: {kind}")
     return out
