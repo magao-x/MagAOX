@@ -10,6 +10,7 @@ from magaox.constants import DEFAULT_PREFIX
 from magaox.db.config import BaseDbDeviceConfig
 from magaox.db import Telem, FileOrigin, UserLog
 from magaox.db import ingest
+from magaox.db.log_tables import LogTable
 from magaox.utils import parse_iso_datetime_as_utc, creation_time_from_filename
 
 import json
@@ -134,6 +135,7 @@ class dbIngest(XDevice):
     records_since_startup : float
     _connections : dict[str, psycopg.Connection]
     _connections_to_attempt : set[str]
+    log_tables : dict[str, LogTable]
 
     #add user_log support here
     user_log_threads : list[tuple[str, threading.Thread]]
@@ -162,6 +164,7 @@ class dbIngest(XDevice):
 
     def setup(self):
         self.last_update_ts_sec = time.time()
+        self.log_tables = self.config.log_tables()
         self._connections = {}
         self._connections_to_attempt = set(self.config.databases.keys())
         self.records_since_startup = 0
@@ -284,7 +287,7 @@ class dbIngest(XDevice):
             query_timeout = QueryCancellationWatchdog(conn, timeout_sec=self.config.query_timeout_sec)
             try:
                 query_timeout.start()
-                ingest.batch_telem(conn, telems)
+                ingest.batch_log_records(conn, self.log_tables, telems)
                 query_timeout.complete()
             except Exception as e:
                 self.log.exception(f"Caught exception {e} in batch telem ingest, reconnecting {connkey} on next loop()")
@@ -308,7 +311,7 @@ class dbIngest(XDevice):
             query_timeout = QueryCancellationWatchdog(conn, timeout_sec=self.config.query_timeout_sec)
             try:
                 query_timeout.start()
-                ingest.batch_user_log(conn, user_logs)
+                ingest.batch_log_records(conn, self.log_tables, user_logs)
                 query_timeout.complete()
             except Exception as e:
                 self.log.exception(f"Caught exception {e} in batch user log ingest, reconnecting {connkey} on next loop()")

@@ -9,7 +9,8 @@ import psycopg.rows
 import xconf
 
 from magaox.indi.device import BaseConfig as IndiDeviceBaseConfig
-from ..constants import DEFAULT_DATA_DIRS
+from ..constants import DEFAULT_DATA_DIRS, DEFAULT_PREFIX
+from .log_tables import LogTable, load_log_tables
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +85,12 @@ class BaseConfig:
     hostname : str = xconf.field(default=socket.gethostname(), help="Hostname to identify this computer when running inventory or watch_files")
     data_dirs : list[pathlib.Path] = xconf.field(default_factory=lambda: DEFAULT_DATA_DIRS.copy(), help="Inventoried/archived data directories")
     ignore_patterns : IgnorePatternsConfig = xconf.field(default_factory=IgnorePatternsConfig, help="Patterns for files and directories to ignore in the inventory")
+    schema_folder : pathlib.Path = xconf.field(default=DEFAULT_PREFIX / 'source' / 'MagAOX' / 'libMagAOX' / 'logger' / 'types' / 'schemas', help="Folder of flatlogs .fbs schemas defining the log table columns")
+    log_codes_file : pathlib.Path = xconf.field(default=DEFAULT_PREFIX / 'source' / 'MagAOX' / 'libMagAOX' / 'logger' / 'logCodes.dat', help="flatlogs event code list mapping each event code to its schema")
+    extra_log_codes : list[str] = xconf.field(default_factory=lambda: ['user_log'], help="Non-telemetry event codes to store in their own tables (every telem_* event code is always stored)")
+
+    def log_tables(self) -> dict[str, LogTable]:
+        return load_log_tables(self.schema_folder, self.log_codes_file, self.extra_log_codes)
 
 @xconf.config
 class BaseDbDeviceConfig(BaseConfig, IndiDeviceBaseConfig):
