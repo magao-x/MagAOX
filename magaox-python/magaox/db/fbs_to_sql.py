@@ -325,15 +325,14 @@ def flatten_table(
     prefix: Optional[List[str]] = None,
     joiner: str = "__",
     array_mode: str = "array",  # "array" or "jsonb"
-    seen: Optional[Set[str]] = None,
     nullable: bool = False,  # an enclosing field may be absent
 ):
-    """Return (column, sql_type, default, nullable) for each leaf field of `table`."""
+    """Return (column, sql_type, default, nullable) for each field of `table`.
+
+    Struct/table fields of the root are unfolded one level into prefixed columns;
+    anything nested deeper is stored as a JSONB column.
+    """
     prefix = prefix or []
-    seen = seen or set()
-    if table in seen:
-        raise ValueError(f"Cycle detected: {' -> '.join(list(seen) + [table])}")
-    seen.add(table)
 
     if table not in schema.tables:
         raise KeyError(f"Unknown table referenced: {table}")
@@ -368,10 +367,10 @@ def flatten_table(
             out.append((name, sql_type_for_scalar(ty), default, f_nullable))
         elif kind == "array":
             out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), default, f_nullable))
-        elif kind == "user":
-            out.extend(flatten_table(schema, ty, prefix + [f.name], joiner, array_mode, seen.copy(), f_nullable))
-        elif kind == "user_array":
-            # vectors of structs/tables are stored as JSONB arrays of objects
+        elif kind == "user" and not prefix:
+            out.extend(flatten_table(schema, ty, [f.name], joiner, array_mode, f_nullable))
+        elif kind in ("user", "user_array"):
+            # deeper structs/tables, and vectors of them, are stored as JSONB
             if ty not in schema.tables:
                 raise KeyError(f"Unknown table referenced: {ty}")
             out.append((name, "JSONB", default, f_nullable))
