@@ -23,6 +23,24 @@ timeout=1
 
 `target` is required. The example shows the defaults for the absolute `upsc` path, poll interval in seconds, and per-query timeout in seconds. `telemeter.maxInterval` controls the periodic telemetry interval in seconds and defaults to 10. The first sample, status and alarm transitions, and changes in field availability also produce telemetry records.
 
+## Live INDI readings
+
+Each numeric telemetry field has a read-only Number property with one element, `current`. For the AOC example, remaining runtime in seconds is `upsMonAOC.battery_runtime.current`. A value of `-1` means runtime is unavailable, including before the first poll.
+
+| Number properties | Units |
+|---|---|
+| `battery_charge`, `load` | % |
+| `battery_runtime` | s |
+| `battery_temperature`, `temperature` | °C |
+| `battery_voltage`, `input_voltage`, `output_voltage` | V |
+| `input_frequency`, `output_frequency` | Hz |
+| `output_current` | A |
+| `real_power`, `apparent_power` | W, VA |
+
+The Number properties use `Ok` for a present reading, `Idle` before the first poll or for a missing field in a usable poll, and `Alert` when the poll failed. Missing values are represented by `-1`. Use the property state to distinguish a valid subzero temperature.
+
+The read-only `ups_status` Text property contains `status`, `alarm`, `input_quality`, `battery_lifetime_status`, `self_test_result`, and `error`. Unavailable text fields are empty, and a failed poll populates `error` and sets the property to `Alert`. Changed readings are published at the poll interval.
+
 ## Spoken alerts
 
 Add this reaction to the active `audibleAlerts` personality TOML when enabling the RTC instance:
