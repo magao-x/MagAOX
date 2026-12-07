@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple, Set, Any
 
@@ -108,6 +109,15 @@ class EnumDecl:
     name: str
     base: str  # underlying scalar type name
     values: Dict[str, int]
+
+@dataclass
+class Column:
+    name: str
+    path: List[str]  # keys of this value in the logdump JSON message
+    sql_type: str
+    default: Optional[str] = None  # SQL literal
+    nullable: bool = False
+    enum: Optional[EnumDecl] = None  # set when JSON holds enum identifiers to convert
 
 @dataclass
 class Schema:
@@ -326,8 +336,8 @@ def flatten_table(
     joiner: str = "__",
     array_mode: str = "array",  # "array" or "jsonb"
     nullable: bool = False,  # an enclosing field may be absent
-):
-    """Return (column, sql_type, default, nullable) for each field of `table`.
+) -> List[Column]:
+    """Return a Column for each field of `table`.
 
     Struct/table fields of the root are unfolded one level into prefixed columns;
     anything nested deeper is stored as a JSONB column.
@@ -341,8 +351,10 @@ def flatten_table(
     out = []
     for f in t.fields:
         kind, ty = f.ftype
-        name = colname(prefix + [f.name], joiner=joiner)
+        path = prefix + [f.name]
+        name = colname(path, joiner=joiner)
         default = f.default
+        enum = None
 
         # enums are stored as their underlying integer type
         if ty in schema.enums and kind in ("user", "user_array"):
@@ -364,28 +376,32 @@ def flatten_table(
         f_nullable = nullable or f.deprecated or not (has_default or t.is_struct or f.required)
 
         if kind == "scalar":
-            out.append((name, sql_type_for_scalar(ty), default, f_nullable))
+            out.append(Column(name, path, sql_type_for_scalar(ty), default, f_nullable, enum))
         elif kind == "array":
-            out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), default, f_nullable))
+            out.append(Column(name, path, sql_type_for_array_scalar(ty, array_mode=array_mode), default, f_nullable, enum))
         elif kind == "user" and not prefix:
-            out.extend(flatten_table(schema, ty, [f.name], joiner, array_mode, f_nullable))
+            out.extend(flatten_table(schema, ty, path, joiner, array_mode, f_nullable))
         elif kind in ("user", "user_array"):
             # deeper structs/tables, and vectors of them, are stored as JSONB
             if ty not in schema.tables:
                 raise KeyError(f"Unknown table referenced: {ty}")
-            out.append((name, "JSONB", default, f_nullable))
+            out.append(Column(name, path, "JSONB", default, f_nullable))
         else:
             raise ValueError(f"Unknown field kind: {kind}")
     return out
 
-def create_table_sql(table_name: str, schema: Schema, joiner: str = "__", array_mode: str = "array") -> str:
+def table_columns(schema: Schema, joiner: str = "__", array_mode: str = "array") -> List[Column]:
+    """Return the message columns (excluding ts and device) for the schema's root_type."""
     if not schema.root_type:
         raise ValueError("No root_type declared.")
+    return flatten_table(schema, schema.root_type, joiner=joiner, array_mode=array_mode)
+
+def create_table_sql(table_name: str, schema: Schema, joiner: str = "__", array_mode: str = "array") -> str:
     cols = [
-        ('ts', 'TIMESTAMPTZ', None, False),
-        ('device', 'VARCHAR(50)', None, False),
+        Column('ts', [], 'TIMESTAMPTZ'),
+        Column('device', [], 'VARCHAR(50)'),
     ]
-    cols.extend(flatten_table(schema, schema.root_type, joiner=joiner, array_mode=array_mode))
+    cols.extend(table_columns(schema, joiner=joiner, array_mode=array_mode))
 
     def qident(s: str) -> str:
         # columns like tempCtrl__setpt are safe, but quoting avoids reserved word issues
@@ -393,11 +409,11 @@ def create_table_sql(table_name: str, schema: Schema, joiner: str = "__", array_
 
     lines = [f'CREATE TABLE IF NOT EXISTS "{table_name}" (']
     col_lines = []
-    for name, ty, default, nullable in cols:
-        pieces = [f"  {qident(name)} {ty}"]
-        if default is not None:
-            pieces.append(f"DEFAULT {default}")
-        if not nullable:
+    for c in cols:
+        pieces = [f"  {qident(c.name)} {c.sql_type}"]
+        if c.default is not None:
+            pieces.append(f"DEFAULT {c.default}")
+        if not c.nullable:
             pieces.append("NOT NULL")
         col_lines.append(" ".join(pieces))
     col_lines.append("  PRIMARY KEY (ts, device)")
@@ -412,7 +428,11 @@ def fbs_to_sql(table_name: str, text: str, joiner: str = "__", array_mode: str =
       - "array" => Postgres typed arrays (TEXT[], REAL[], BIGINT[], ...)
       - "jsonb" => JSONB for any vector field
     """
-    parser = Lark(FBS_GRAMMAR, parser="lalr", lexer="contextual", maybe_placeholders=False)
-    tree = parser.parse(text)
-    schema = BuildSchema().transform(tree)
-    return create_table_sql(table_name, schema, joiner=joiner, array_mode=array_mode)
+    return create_table_sql(table_name, parse_schema(text), joiner=joiner, array_mode=array_mode)
+
+@functools.cache
+def _parser() -> Lark:
+    return Lark(FBS_GRAMMAR, parser="lalr", lexer="contextual", maybe_placeholders=False)
+
+def parse_schema(text: str) -> Schema:
+    return BuildSchema().transform(_parser().parse(text))

@@ -17,6 +17,13 @@ def connect():
 DateTimeOrStr = Union[datetime.datetime,datetime.date,str]
 
 def fetch(device: str, key: Optional[str] = None, ec: Optional[str]=None, start: Optional[DateTimeOrStr]=None, end: Optional[DateTimeOrStr]=None, conn: Optional[psycopg.Connection]=None, limit: Optional[int]=None):
+    '''Fetch rows of event code ``ec`` for ``device``, optionally only the column ``key``
+
+    Each event code has its own table, with nested message fields flattened into
+    columns named like ``parent__child``.
+    '''
+    if ec is None:
+        raise ValueError("ec is required since each event code is stored in its own table")
     if conn is None:
         conn = connect()
     cur = conn.cursor()
@@ -30,35 +37,29 @@ def fetch(device: str, key: Optional[str] = None, ec: Optional[str]=None, start:
         bounds.append(end)
     date_criteria = SQL(date_criteria)
     if key is not None:
-        message = SQL("    msg->>{key} AS {key_ident}").format(
-            key=Literal(key),
-            key_ident=Identifier(key),
-        )
-        message_criteria = SQL("AND msg->>{key} IS NOT NULL").format(key=Literal(key))
+        message = SQL("ts, {}").format(Identifier(key))
+        message_criteria = SQL("AND {} IS NOT NULL").format(Identifier(key))
     else:
-        message = SQL("msg")
+        message = SQL("*")
         message_criteria = SQL("")
-    ec_criteria = SQL("AND ec = {}").format(Literal(ec)) if ec is not None else SQL('')
     limit_criteria = SQL('LIMIT {}').format(Literal(limit)) if limit is not None else SQL('')
     query = SQL('''
 SELECT
-    ts,
     {message}
 FROM
-    telem
+    {table}
 WHERE
     device = %s
 {message_criteria}
-{ec_criteria}
 {date_criteria}
 ORDER BY
     ts ASC
 {limit_criteria}
 ''').format(
     message=message,
+    table=Identifier(ec),
     message_criteria=message_criteria,
     date_criteria=date_criteria,
-    ec_criteria=ec_criteria,
     limit_criteria=limit_criteria,
 )
     variables = (device,) + tuple(bounds)

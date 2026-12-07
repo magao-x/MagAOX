@@ -1,3 +1,4 @@
+import decimal
 import math
 import os
 import time
@@ -107,6 +108,27 @@ def tel2zarr(msg: dict, path: list[str], root, row_count, chunk_size) -> list[tu
                 tel2zarr(msg[k], path + [k], root, row_count, chunk_size)
             )
     return flattened_msg_keys
+
+
+def row_to_msg(row: dict) -> dict:
+    """Rebuild a nested telemetry message from a row of its event code's table"""
+    msg = {}
+    for col, value in row.items():
+        if col in ("ts", "device") or value is None:
+            continue
+
+        # NUMERIC columns (unsigned 64-bit fields) come back as Decimal
+        if isinstance(value, decimal.Decimal):
+            value = int(value)
+        elif isinstance(value, list) and value and isinstance(value[0], decimal.Decimal):
+            value = [int(v) for v in value]
+
+        *parents, key = col.split("__")
+        parent = msg
+        for part in parents:
+            parent = parent.setdefault(part, {})
+        parent[key] = value
+    return msg
 
 
 def datetime_to_seconds_nanos(dt):
@@ -383,39 +405,43 @@ def repack_xrif_channel(
 
 
 def repack_telem(telem_root: zarr.Group, cur: psycopg.Connection, bounds, chunk_size=TELEM_ENTRIES_CHUNK):
+    # each telemetry event code has its own table
     cur.execute(
-        """
-    SELECT DISTINCT device, ec FROM telem WHERE ts BETWEEN %s AND %s;
-    """,
-        bounds,
+        r"""
+    SELECT table_name FROM information_schema.tables
+    WHERE table_schema = current_schema() AND table_name LIKE 'telem\_%';
+    """
     )
-    device_event_code_pairs = cur.fetchall()
+    device_event_code_pairs = []
+    for ec in [row["table_name"] for row in cur.fetchall()]:
+        cur.execute(SQL("SELECT DISTINCT device FROM {} WHERE ts BETWEEN %s AND %s").format(Identifier(ec)), bounds)
+        device_event_code_pairs.extend({"device": row["device"], "ec": ec} for row in cur.fetchall())
 
     for dev_ec in device_event_code_pairs:
         log.debug(f"Processing {dev_ec}")
-        telem_query_args = (dev_ec["device"], dev_ec["ec"]) + bounds
+        telem_query_args = (dev_ec["device"],) + bounds
+        table = Identifier(dev_ec["ec"])
         cur.execute(
-            """
+            SQL("""
 SELECT COUNT(*)
-FROM telem
+FROM {}
 WHERE
     device = %s
-    AND ec = %s
     AND ts BETWEEN %s AND %s
-""",
+""").format(table),
             telem_query_args,
         )
         row_count = cur.fetchone()["count"]
         log.debug(f"{dev_ec['device']} {dev_ec['ec']} has {row_count} rows")
 
-        telem_range_query = "SELECT * FROM telem WHERE device = %s AND ec = %s AND ts BETWEEN %s AND %s ORDER BY ts ASC"
-        cur.execute(telem_range_query + " LIMIT 1", telem_query_args)
+        telem_range_query = SQL("SELECT * FROM {} WHERE device = %s AND ts BETWEEN %s AND %s ORDER BY ts ASC").format(table)
+        cur.execute(telem_range_query + SQL(" LIMIT 1"), telem_query_args)
         one_example = cur.fetchone()
 
         this_dev_ec_path = f"{dev_ec['device']}/{dev_ec['ec']}"
         this_ec_root = telem_root.require_group(this_dev_ec_path)
         telem_element_sequence = tel2zarr(
-            one_example["msg"], [], this_ec_root, row_count, chunk_size=1000
+            row_to_msg(one_example), [], this_ec_root, row_count, chunk_size=1000
         )
         ts_dtype = [("sec", "i4"), ("nsec", "i4")]
 
@@ -437,9 +463,9 @@ WHERE
             if chunks == 1:
                 q = telem_range_query
             else:
-                q = telem_range_query + f" LIMIT {chunk_size}"
+                q = telem_range_query + SQL(" LIMIT {}").format(chunk_size)
             if i != 0:
-                q += f" OFFSET {i * chunk_size}"
+                q += SQL(" OFFSET {}").format(i * chunk_size)
             log.debug(f"Querying: {q}")
             cur.execute(q, telem_query_args)
 
@@ -454,7 +480,7 @@ WHERE
                     per_telem_chunks, telem_element_sequence
                 ):
                     # log.debug(f"{path} {buffer_array[idx]=}")
-                    buffer_array[idx] = accessor(row["msg"])
+                    buffer_array[idx] = accessor(row_to_msg(row))
                 # _count += 1
 
             # assert _count == idx + 1

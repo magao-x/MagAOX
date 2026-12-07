@@ -10,8 +10,7 @@ apps_basic = \
 	magAOXMaths \
 	timeSeriesSimulator \
 	mzmqClient
-pythonapps_basic = \
-	dbIngest
+pythonapps_basic =
 
 # Apps commmon to all MagAO-X control machines
 apps_common = \
@@ -62,8 +61,7 @@ apps_rtcicc = \
 	zaberCtrl \
 	zaberLowLevel \
 	picoMotorCtrl \
-	psfFit \
-	dbIngest
+	psfFit
 
 # Apps needed on RTC
 apps_rtc = \
