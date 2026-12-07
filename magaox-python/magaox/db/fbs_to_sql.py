@@ -15,13 +15,19 @@ dotted_ident: IDENT ("." IDENT)*
 
 decl: table_decl
     | struct_decl
+    | enum_decl
     | root_decl
 
 table_decl: "table" IDENT "{" field_decl* "}"
 struct_decl: "struct" IDENT "{" field_decl* "}"
 
+enum_decl: "enum" IDENT ":" scalar_type "{" enum_val_list? "}"
+enum_val_list: enum_val ("," enum_val)* ","?
+enum_val: IDENT ("=" INTEGER)?
+
 field_decl: IDENT ":" ftype default_value? metadata? ";"
 default_value: "=" scalar
+             | "=" IDENT   -> enum_default
 
 metadata: "(" meta_entry_list? ")"
 meta_entry_list: meta_entry ("," meta_entry)*
@@ -65,7 +71,7 @@ scalar_type: "bool"        -> t_bool
 
 root_decl: "root_type" IDENT ";"
 
-BOOLEAN: "true" | "false"
+BOOLEAN.2: "true" | "false"
 FLOAT.2: /[-+]?(?:(?:(?:\.[0-9]+)|(?:[0-9]+\.[0-9]*)|(?:[0-9]+))(?:[eE][-+]?[0-9]+)?|(?:nan|inf|infinity))/i
 INTEGER.1: /[-+]?[0-9]+/
 STRING: /"(?:\\.|[^"\\])*"/
@@ -96,10 +102,17 @@ class TableDecl:
     fields: List[Field]
 
 @dataclass
+class EnumDecl:
+    name: str
+    base: str  # underlying scalar type name
+    values: Dict[str, int]
+
+@dataclass
 class Schema:
     namespace: Optional[str]
     tables: Dict[str, TableDecl]
     root_type: Optional[str]
+    enums: Dict[str, EnumDecl]
 
 @v_args(inline=True)
 class BuildSchema(Transformer):
@@ -107,10 +120,11 @@ class BuildSchema(Transformer):
         super().__init__()
         self._namespace: Optional[str] = None
         self._tables: Dict[str, TableDecl] = {}
+        self._enums: Dict[str, EnumDecl] = {}
         self._root: Optional[str] = None
 
     def schema(self, *items):
-        return Schema(self._namespace, self._tables, self._root)
+        return Schema(self._namespace, self._tables, self._root, self._enums)
 
     def dotted_ident(self, *parts):
         return ".".join(str(p) for p in parts)
@@ -125,6 +139,26 @@ class BuildSchema(Transformer):
 
     # structs flatten into columns exactly like nested tables
     struct_decl = table_decl
+
+    def enum_decl(self, name, base, vals=None):
+        # unnumbered values follow the previous value, starting from 0
+        values: Dict[str, int] = {}
+        nxt = 0
+        for vname, v in vals or []:
+            nxt = int(v) if v is not None else nxt
+            values[vname] = nxt
+            nxt += 1
+        self._enums[str(name)] = EnumDecl(str(name), base[1], values)
+
+    def enum_val_list(self, *vals):
+        return list(vals)
+
+    def enum_val(self, vname, value=None):
+        return (str(vname), value)
+
+    def enum_default(self, ident):
+        # resolved against the field's enum type in flatten_table
+        return ("enum_default", str(ident))
 
     # --- metadata -> list[(key, value_sql_or_None)]
     def metadata(self, entries=None):
@@ -305,18 +339,32 @@ def flatten_table(
     for f in t.fields:
         kind, ty = f.ftype
         name = colname(prefix + [f.name], joiner=joiner)
+        default = f.default
+
+        # enums are stored as their underlying integer type
+        if ty in schema.enums and kind in ("user", "user_array"):
+            enum = schema.enums[ty]
+            kind, ty = ("scalar" if kind == "user" else "array"), enum.base
+
+            if isinstance(default, tuple):
+                if default[1] not in enum.values:
+                    raise KeyError(f"Unknown value {default[1]} for enum {enum.name}")
+                default = str(enum.values[default[1]])
+
+        if isinstance(default, tuple):
+            raise ValueError(f"Identifier default {default[1]} on non-enum field {name}")
 
         if kind == "scalar":
-            out.append((name, sql_type_for_scalar(ty), f.default, f.deprecated))
+            out.append((name, sql_type_for_scalar(ty), default, f.deprecated))
         elif kind == "array":
-            out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), f.default, f.deprecated))
+            out.append((name, sql_type_for_array_scalar(ty, array_mode=array_mode), default, f.deprecated))
         elif kind == "user":
             out.extend(flatten_table(schema, ty, prefix + [f.name], joiner, array_mode, seen.copy()))
         elif kind == "user_array":
             # vectors of structs/tables are stored as JSONB arrays of objects
             if ty not in schema.tables:
                 raise KeyError(f"Unknown table referenced: {ty}")
-            out.append((name, "JSONB", f.default, f.deprecated))
+            out.append((name, "JSONB", default, f.deprecated))
         else:
             raise ValueError(f"Unknown field kind: {kind}")
     return out
