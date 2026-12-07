@@ -64,15 +64,16 @@ was a stale, unimportable copy of the app), meant to run under systemd.
 - `BaseDbDeviceConfig` is removed with the app; `magaox.db.config` no longer imports `magaox.indi`.
 - `dbIngest` is removed from `pythonapps_basic` and `apps_rtcicc` in the top-level `Makefile`.
 
-Outside this repository:
+Outside this repository (branch `jlong/xtelemdb-ingest-service` in each):
 
-- magao-x-setup: a `systemd_units/xtelemdb_ingest.service` like `lookyloo.service`, with
-  `ExecStart=/opt/conda/envs/xpy3_13/bin/xtelemdb ingest -c /opt/MagAOX/config/dbIngest${MAGAOX_ROLE}.conf`,
-  `Restart=always`, and `MAGAOX_ROLE` from a drop-in override (the pattern commented out in
-  `configure_startup_services.sh`), installed and enabled on AOC, ICC, and RTC.
-- magao-x-config: remove the `dbIngest*` lines from `proclist_{AOC,ICC,RTC}.txt` and from the `drivers=` lists in
-  `isAOC.conf`, `isICC.conf`, and `isRTC.conf`.  `dbIngest{AOC,ICC,RTC}.conf` (`[databases.default] host`) work
-  unchanged as the service config, and could be renamed.
+- magao-x-setup: `systemd_units/xtelemdb_ingest.service` runs
+  `/opt/conda/envs/xpy3_13/bin/xtelemdb ingest -c /opt/MagAOX/config/dbIngest${MAGAOX_ROLE}.conf` as `xsup` with
+  `Restart=always`.  `configure_system/configure_xtelemdb_ingest.sh` installs it on AOC, ICC, and RTC with a drop-in
+  setting `MAGAOX_ROLE` (the `install_sup.sh` pattern), enables, and restarts it; `install/provision.sh` calls it after
+  `configure_startup_services.sh`, once MagAOX (and so `xtelemdb`) is installed.
+- magao-x-config: the `dbIngest*` lines are removed from `proclist_{AOC,ICC,RTC}.txt` and from the `drivers=` lists in
+  `is{AOC,ICC,RTC}.conf`.  `dbIngest{AOC,ICC,RTC}.conf` keep their names and serve as the service config, so the unit's
+  path must follow them if they move (e.g. into a per-role directory).
 
 ## Re-backfill procedure
 
