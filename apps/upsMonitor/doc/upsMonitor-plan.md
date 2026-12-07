@@ -108,3 +108,8 @@ input quality yes.  I think transfer counters can be logged when they change ins
 - The offline Catch2 suite passed 223 assertions across five cases using the saved captures and fake clients. The captures retain their measurement fields and redact the Microlink password echo.
 - The existing bounded command and PDU telemetry suites passed 78 and 77 assertions, respectively.
 - The built app ran an `OL` → `OB` → `OL` sequence with a fake `upsc` and private INDI FIFOs. The rebuilt `logdump` decoded the telemetry in text and JSON. An offline test of the existing `audibleAlerts` reload path confirmed that changing both configured phrases changes the subsequent speech requests.
+
+### Live INDI readings
+
+- The operator reported that the monitor is running on AOC for the SMX3000. The follow-up exposes each numeric telemetry field as a read-only INDI Number and groups the text fields in `ups_status`. `battery_runtime.current` is in seconds, with `-1` for an unavailable reading. Poll failures invalidate the live readings and publish the current error.
+- The offline suite passed 514 assertions across six cases. A separate check of the built executable over private INDI FIFOs verified the runtime sentinel at startup, a reported runtime, and invalidation after a stale-data error.

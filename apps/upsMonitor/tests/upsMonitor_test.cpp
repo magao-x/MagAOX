@@ -85,6 +85,7 @@ class monitorHarness : public upsMonitor
     using upsMonitor::accept;
     using upsMonitor::checkRecordTimes;
     using upsMonitor::clockT;
+    using upsMonitor::handleGetProperties;
     using upsMonitor::loadConfigImpl;
     using upsMonitor::m_command;
     using upsMonitor::m_configName;
@@ -151,7 +152,7 @@ monitorHarness::monitorHarness()
     m_indiDriver = new localDriver( this );
     REQUIRE( m_indiDriver->good() );
     createROIndiText( m_indiP_state, "fsm", "state" );
-    REQUIRE( registerPowerEvent() == 0 );
+    REQUIRE( registerIndiProperties() == 0 );
     REQUIRE( m_indiP_powerEvent.getPerm() == pcf::IndiProperty::ReadOnly );
     REQUIRE( m_indiP_powerEvent["event"].get() == "none" );
 }
@@ -264,7 +265,124 @@ size_t countMessages( const std::vector<std::string> &messages /**< [in] emitted
                           } );
 }
 
+/// Decode the most recent matching INDI definition or update.
+pcf::IndiProperty publishedProperty( const std::vector<std::string> &messages /**< [in] emitted INDI XML */,
+                                     std::string_view                tag /**< [in] XML tag for the message type */,
+                                     const std::string              &name /**< [in] INDI property name */ )
+{
+    const auto attribute = "name=\"" + name + '"';
+    const auto match =
+        std::find_if( messages.rbegin(),
+                      messages.rend(),
+                      [&]( const auto &message )
+                      {
+                          return message.find( tag ) != message.npos && message.find( attribute ) != message.npos;
+                      } );
+    REQUIRE( match != messages.rend() );
+
+    pcf::IndiXmlParser parser;
+    std::string        error;
+    parser.parseXml( *match, error );
+    REQUIRE( error.empty() );
+    REQUIRE( parser.getState() == pcf::IndiXmlParser::CompleteState );
+    return parser.createIndiMessage().getProperty();
+}
+
 /// \endcond
+
+/// Expose every logged field, including a dedicated runtime property with explicit unavailable values.
+TEST_CASE( "UPS samples publish all telemetry fields via read-only INDI", "[upsMonitor]" )
+{
+    // clang-format off
+#ifdef UPSMONITOR_TEST_DOXYGEN_REF
+    MagAOX::app::upsMonitor::registerIndiProperties();
+    MagAOX::app::upsMonitor::publishSample();
+#endif
+    // clang-format on
+
+    monitorHarness app;
+    app.handleGetProperties( pcf::IndiProperty() );
+
+    for( const auto &metric : telem_ups::metrics )
+    {
+        const auto prop = publishedProperty( app.messages(), "<defNumberVector", std::string( metric.m_member ) );
+        CHECK( prop.getPerm() == pcf::IndiProperty::ReadOnly );
+        CHECK( prop.getState() == INDI_IDLE );
+        CHECK( prop["current"].get<double>() == -1 );
+    }
+
+    const auto def = publishedProperty( app.messages(), "<defTextVector", "ups_status" );
+    CHECK( def.getPerm() == pcf::IndiProperty::ReadOnly );
+    CHECK( def.getState() == INDI_IDLE );
+    CHECK( def.getNumElements() == 6 );
+
+    const auto now     = monitorHarness::clockT::now();
+    const auto success = boundedCommand::status::success;
+    app.accept( { success, capture( "rtc_upsc_smc1500.txt" ) + "ups.alarm: Test alarm\n", "", 0 }, now );
+
+    for( size_t i = 0; i < telem_ups::metrics.size(); ++i )
+    {
+        const auto prop =
+            publishedProperty( app.messages(), "<setNumberVector", std::string( telem_ups::metrics[i].m_member ) );
+        CHECK( prop.getState() == INDI_OK );
+        REQUIRE( app.m_sample->m_values[i] );
+        CHECK( prop["current"].get<double>() == *app.m_sample->m_values[i] );
+    }
+
+    auto status = publishedProperty( app.messages(), "<setTextVector", "ups_status" );
+    CHECK( status.getState() == INDI_OK );
+    CHECK( status["status"].get() == "OL" );
+    CHECK( status["alarm"].get() == "Test alarm" );
+    CHECK( status["input_quality"].get() == "Acceptable" );
+    CHECK( status["battery_lifetime_status"].get() == "LifeTimeStatusOK" );
+    CHECK( status["self_test_result"].get() == "Passed Internal" );
+    CHECK( status["error"].get().empty() );
+
+    app.accept( { success, capture( "aoc_upsc_smc3000.txt" ), "", 0 }, now + 2s );
+    auto runtime = publishedProperty( app.messages(), "<setNumberVector", "battery_runtime" );
+    CHECK( runtime.getState() == INDI_IDLE );
+    CHECK( runtime["current"].get<double>() == -1 );
+    CHECK( publishedProperty( app.messages(), "<setNumberVector", "load" ).getState() == INDI_OK );
+
+    app.accept( { success, "ups.status: OL\nups.temperature: -1\nbattery.runtime: 0\n", "", 0 }, now + 4s );
+    runtime = publishedProperty( app.messages(), "<setNumberVector", "battery_runtime" );
+    CHECK( runtime.getState() == INDI_OK );
+    CHECK( runtime["current"].get<double>() == 0 );
+    const auto temperature = publishedProperty( app.messages(), "<setNumberVector", "temperature" );
+    CHECK( temperature.getState() == INDI_OK );
+    CHECK( temperature["current"].get<double>() == -1 );
+
+    const boundedCommand::result changing{
+        success, "ups.status: OL\nups.temperature: -1\nbattery.runtime: 125\n", "", 0 };
+    app.accept( changing, now + 6s );
+    CHECK( publishedProperty( app.messages(), "<setNumberVector", "battery_runtime" )["current"].get<double>() == 125 );
+    const auto updates = app.messages().size();
+    app.accept( changing, now + 8s );
+    CHECK( app.messages().size() == updates );
+
+    app.accept( { boundedCommand::status::exitError, "", "Error: Data stale", 1 }, now + 10s );
+
+    for( const auto &metric : telem_ups::metrics )
+    {
+        const auto prop = publishedProperty( app.messages(), "<setNumberVector", std::string( metric.m_member ) );
+        CHECK( prop.getState() == INDI_ALERT );
+        CHECK( prop["current"].get<double>() == -1 );
+    }
+
+    status = publishedProperty( app.messages(), "<setTextVector", "ups_status" );
+    CHECK( status.getState() == INDI_ALERT );
+    CHECK( status["status"].get().empty() );
+    CHECK( status["input_quality"].get().empty() );
+    CHECK( status["error"].get().find( "Data stale" ) != std::string::npos );
+
+    app.accept( { success, capture( "aoc_upsc_smc3000.txt" ), "", 0 }, now + 12s );
+    status = publishedProperty( app.messages(), "<setTextVector", "ups_status" );
+    CHECK( status.getState() == INDI_OK );
+    CHECK( status["error"].get().empty() );
+    runtime = publishedProperty( app.messages(), "<setNumberVector", "battery_runtime" );
+    CHECK( runtime.getState() == INDI_IDLE );
+    CHECK( runtime["current"].get<double>() == -1 );
+}
 
 /// The two saved responses and synthetic partial replies preserve per-field availability.
 TEST_CASE( "upsc replies preserve zero and missing measurements", "[upsMonitor]" )

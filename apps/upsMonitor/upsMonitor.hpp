@@ -1,12 +1,15 @@
 /** \file upsMonitor.hpp
- * \brief Poll NUT, log UPS operating events, and record measurements.
+ * \brief Poll NUT and publish UPS measurements, telemetry and operating events.
  */
 #ifndef app_upsMonitor_hpp
 #define app_upsMonitor_hpp
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #include "../../magaox_git_version.h"
 #include "upsMonitorParsers.hpp"
@@ -37,7 +40,7 @@ class upsMonitor : public MagAOXApp<true>, public dev::telemeter<upsMonitor>
     /// Load and validate query and telemetry settings.
     void loadConfig() override;
 
-    /// Register the power-event property and start telemetry.
+    /// Register the read-only INDI properties and start telemetry.
     int appStartup() override;
 
     /// Poll when due and service periodic telemetry.
@@ -92,11 +95,24 @@ class upsMonitor : public MagAOXApp<true>, public dev::telemeter<upsMonitor>
     /// Most recent confirmed power event for audibleAlerts personality rules.
     pcf::IndiProperty m_indiP_powerEvent;
 
+    /// Live UPS status, alarm, input quality, battery health, self-test result and poll error.
+    pcf::IndiProperty m_indiP_upsStatus;
+
+    /// Live numeric properties in the telemetry metric inventory order.
+    std::array<pcf::IndiProperty, telem_ups::metricCount> m_indiP_measurements;
+
+    /// Text elements in the order used to publish the UPS status vector.
+    static inline const std::vector<std::string> statusElements{
+        "status", "alarm", "input_quality", "battery_lifetime_status", "self_test_result", "error" };
+
+    /// Numeric INDI value for a missing measurement. The property state indicates availability.
+    static constexpr double unavailableMeasurement = -1;
+
     /// Validate the UPS configuration and load telemetry settings.
     int loadConfigImpl( appConfigurator &cfg /**< [in] UPS and telemetry settings */ );
 
-    /// Register the read-only power-event property.
-    int registerPowerEvent();
+    /// Register the read-only status, measurements and power-event properties.
+    int registerIndiProperties();
 
     /// Run one query when due.
     void poll( clockT::time_point now /**< [in] monotonic time at poll dispatch */ );
@@ -119,8 +135,11 @@ class upsMonitor : public MagAOXApp<true>, public dev::telemeter<upsMonitor>
     /// Update the readable power-event property once for the confirmed transition.
     void powerEvent( const std::string &event /**< [in] confirmed power event token */ );
 
-    /// Replace the latest sample and record significant changes immediately.
+    /// Replace and publish the latest sample and record significant changes immediately.
     void updateSample( telem_ups::sampleT sample /**< [in] current completed poll */ );
+
+    /// Publish the current sample and invalidate fields missing from it.
+    void publishSample( const telem_ups::sampleT &sample /**< [in] current completed poll */ );
 
     /// Check whether periodic UPS telemetry is due.
     int checkRecordTimes();
@@ -214,18 +233,48 @@ inline int upsMonitor::loadConfigImpl( appConfigurator &cfg )
     return 0;
 }
 
-inline int upsMonitor::registerPowerEvent()
+inline int upsMonitor::registerIndiProperties()
 {
     createROIndiText( m_indiP_powerEvent, "power_event", "event", "UPS Power Event", "UPS", "Event" );
     m_indiP_powerEvent["event"].setValue( "none" );
-    return registerIndiPropertyNew( m_indiP_powerEvent, nullptr );
+
+    createROIndiText( m_indiP_upsStatus, "ups_status", statusElements.front(), "UPS Status", "UPS" );
+
+    for( size_t i = 1; i < statusElements.size(); ++i )
+    {
+        indi::addTextElement( m_indiP_upsStatus, statusElements[i] );
+    }
+
+    if( registerIndiPropertyReadOnly( m_indiP_powerEvent ) < 0 ||
+        registerIndiPropertyReadOnly( m_indiP_upsStatus ) < 0 )
+    {
+        return -1;
+    }
+
+    for( size_t i = 0; i < telem_ups::metrics.size(); ++i )
+    {
+        const auto       &metric = telem_ups::metrics[i];
+        auto             &prop   = m_indiP_measurements[i];
+        const std::string label  = std::string( metric.m_key ) + " [" + std::string( metric.m_unit ) + "]";
+        createROIndiNumber( prop, std::string( metric.m_member ), label, "UPS" );
+        indi::addNumberElement(
+            prop, "current", std::min( metric.m_min, unavailableMeasurement ), metric.m_max, 0.0, "%g" );
+        prop["current"].set( unavailableMeasurement );
+
+        if( registerIndiPropertyReadOnly( prop ) < 0 )
+        {
+            return -1;
+        }
+    }
+
+    return 0;
 }
 
 inline int upsMonitor::appStartup()
 {
-    if( registerPowerEvent() < 0 )
+    if( registerIndiProperties() < 0 )
     {
-        return log<software_error, -1>( { __FILE__, __LINE__, "Could not register the UPS power-event property." } );
+        return log<software_error, -1>( { __FILE__, __LINE__, "Could not register the UPS INDI properties." } );
     }
 
     TELEMETER_APP_STARTUP;
@@ -469,10 +518,32 @@ inline void upsMonitor::updateSample( telem_ups::sampleT sample )
 {
     const bool record = !m_sample || sample.changed( *m_sample );
     m_sample          = std::move( sample );
+    publishSample( *m_sample );
 
     if( record )
     {
         recordTelem( static_cast<const telem_ups *>( nullptr ) );
+    }
+}
+
+inline void upsMonitor::publishSample( const telem_ups::sampleT &sample )
+{
+    const bool                     available = sample.m_error.empty();
+    const std::vector<std::string> statusValues{ sample.m_status,
+                                                 sample.m_alarm,
+                                                 sample.m_inputQuality,
+                                                 sample.m_batteryLifetimeStatus,
+                                                 sample.m_selfTestResult,
+                                                 sample.m_error };
+
+    std::lock_guard<std::mutex> lock( m_indiMutex );
+    updateIfChanged( m_indiP_upsStatus, statusElements, statusValues, available ? INDI_OK : INDI_ALERT );
+
+    for( size_t i = 0; i < sample.m_values.size(); ++i )
+    {
+        const auto &reading = sample.m_values[i];
+        const auto  state   = reading ? INDI_OK : ( available ? INDI_IDLE : INDI_ALERT );
+        updateIfChanged( m_indiP_measurements[i], "current", reading.value_or( unavailableMeasurement ), state );
     }
 }
 
