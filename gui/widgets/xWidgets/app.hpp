@@ -2,6 +2,7 @@
 #define xqt_app_hpp
 
 #include <QApplication>
+#include <QDebug>
 #include <QFile>
 #include <QTextStream>
 
@@ -90,7 +91,7 @@ public:
 
     virtual void setupConfig()
     {
-        config.add("gui.stylesheet", "", "gui.styleSheet", mx::app::argType::Required, "gui", "styleSheet", false, "string", "Path to a Qt style sheet to replace the default.");
+        config.add("gui.styleSheet", "", "gui.styleSheet", mx::app::argType::Required, "gui", "styleSheet", false, "string", "Path to a Qt style sheet to replace the default.");
 
         config.add("indi.device", "d", "indi.device", mx::app::argType::Required, "indi", "device", false, "string", "INDI device name.");
         config.add("indi.ip", "a", "indi.ip", mx::app::argType::Required, "indi", "ip", false, "string", "INDI IP address or host name.  Default is 127.0.0.1.");
@@ -115,11 +116,17 @@ public:
             throw std::invalid_argument("No device name specified.  Either call this with a single argument specifying it, or use -c config_file.conf with '[indi] device='");
         }
 
-        // set stylesheet
         QFile file(m_styleSheet.c_str());
-        file.open(QFile::ReadOnly | QFile::Text);
-        QTextStream stream(&file);
-        qApp->setStyleSheet(stream.readAll());
+
+        if( file.open( QFile::ReadOnly | QFile::Text ) )
+        {
+            QTextStream stream( &file );
+            qApp->setStyleSheet( stream.readAll() );
+        }
+        else
+        {
+            qWarning() << "Could not open GUI stylesheet" << file.fileName() << file.errorString();
+        }
 
         multiIndiManager mgr(m_deviceName, m_ipAddress, m_port);
         widgetT device(m_deviceName);
