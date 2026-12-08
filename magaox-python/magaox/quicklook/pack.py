@@ -111,7 +111,7 @@ def tel2zarr(msg: dict, path: list[str], root, row_count, chunk_size) -> list[tu
 
 
 def row_to_msg(row: dict) -> dict:
-    """Rebuild a nested telemetry message from a row of its event code's table"""
+    """Convert a row of its event code's table back into a telemetry message"""
     msg = {}
     for col, value in row.items():
         if col in ("ts", "device") or value is None:
@@ -123,11 +123,7 @@ def row_to_msg(row: dict) -> dict:
         elif isinstance(value, list) and value and isinstance(value[0], decimal.Decimal):
             value = [int(v) for v in value]
 
-        *parents, key = col.split("__")
-        parent = msg
-        for part in parents:
-            parent = parent.setdefault(part, {})
-        parent[key] = value
+        msg[col] = value
     return msg
 
 
