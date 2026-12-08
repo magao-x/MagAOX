@@ -1,14 +1,12 @@
 import datetime
 from datetime import timezone
-import inspect
 import gzip
-import glob
 import json
 import os
 import os.path
+import re
 import signal
 import socket
-import stat
 import sys
 import threading
 import time
@@ -34,8 +32,12 @@ log = logging.getLogger()
 
 
 def sd_notify(state : str) -> bool:
-    '''Send a state notification such as "READY=1" or "WATCHDOG=1" to systemd, as sd_notify(3)
-    does. Does nothing unless systemd started us with Type=notify. Returns True if sent.'''
+    """
+    Send a state notification such as "READY=1" or "WATCHDOG=1" to systemd.
+
+    Works as the C library function of the same name does. Does nothing unless systemd started us
+    with Type=notify. Returns True if sent.
+    """
     path = os.environ.get("NOTIFY_SOCKET")
     if not path or path[0] not in "/@":
         return False
@@ -81,9 +83,11 @@ class BaseConfig:
         config_dict: typing.Optional[dict] = None,
         settings_strs: typing.Optional[list[str]] = None,
     ):
-        '''Initialize a class instance using config files from disk, and/or a dictionary
-        of options, and/or overrides from the cli
-        '''
+        """
+        Initialize a class instance.
+
+        Uses config files from disk, and/or a dictionary of options, and/or overrides from the cli.
+        """
 
         config_paths = []
         if isinstance(config_path_or_paths, str):
@@ -210,16 +214,23 @@ class IndiDeviceHandler(logging.Handler):
             self.device.connection.send(messages.Message(message=msg, device=self.device.name, timestamp=datetime.datetime.now(timezone.utc)))
 
 class XIndiFifoConnection(transports.IndiFifoConnection):
-    '''FIFO transport for the MagAO-X indiserver, which XDevice announces itself to with
-    "start NAME PID" and "alive NAME PID" lines on the indiserver control FIFO.'''
+    """
+    FIFO transport for the MagAO-X indiserver.
+
+    XDevice announces itself to indiserver with "start NAME PID" and "alive NAME PID" lines on the
+    indiserver control FIFO.
+    """
 
     def _register_with_indiserver(self):
         # XDevice announces instead, after locking its PID file and emptying the input FIFO
         pass
 
     def drain_input(self):
-        '''Discard whatever is waiting in the input FIFO, sent to a previous instance.
-        Returns the number of bytes discarded.'''
+        """
+        Discard whatever is waiting in the input FIFO, sent to a previous instance.
+
+        Returns the number of bytes discarded.
+        """
         fd = self.input_pipe.fileno()
         n = 0
         os.set_blocking(fd, False)
@@ -269,10 +280,12 @@ class XDevice(Device):
 
     @property
     def sleep_interval_sec(self):
-        '''Sleep between executions of loop()
+        """
+        Sleep between executions of loop().
 
         Note this overrides the superclass class attribute with a read-only property
-        referencing the config via `BaseConfig.sleep_interval_sec`'''
+        referencing the config via `BaseConfig.sleep_interval_sec`.
+        """
         return self.config.sleep_interval_sec
 
     @classmethod
@@ -343,8 +356,12 @@ class XDevice(Device):
 
     @classmethod
     def _get_indiserver_ctrl_path(cls):
-        '''The indiserver control FIFO: [indiserver] f in is{MAGAOX_ROLE}.conf if set, else
-        indiserver.ctrl with the driver FIFOs, the indiserver default.'''
+        """
+        Return the path of the indiserver control FIFO.
+
+        It is [indiserver] f in is{MAGAOX_ROLE}.conf if set, else indiserver.ctrl with the driver
+        FIFOs, the indiserver default.
+        """
         import configparser
         role = os.environ.get("MAGAOX_ROLE", "")
         if role:
@@ -399,7 +416,12 @@ class XDevice(Device):
                         log.error(f"Found process ID {pid}: {proc.cmdline()} [{proc.status()}]")
                         sys.exit(1)
         log.debug(f"Writing PID file with PID {thisproc.pid}")
-        subprocess.check_call(["/opt/MagAOX/bin/write_magaox_pidfile", str(thisproc.pid), self.name])
+        # the name becomes a directory name in the helper: only a plain app name is allowed
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.name):
+            log.error(f"Invalid app name {self.name!r}, not writing a PID file")
+            sys.exit(1)
+        # fixed absolute path, no shell, and the arguments are the pid and the checked name
+        subprocess.check_call(["/opt/MagAOX/bin/write_magaox_pidfile", str(thisproc.pid), self.name])  # nosec B603
 
     def handle_message(self, message : messages.IndiMessage):
         # A getProperties without a property name may come from a restarted indiserver, which no
@@ -421,10 +443,13 @@ class XDevice(Device):
         super().handle_message(message)
 
     def _announce(self, verb):
-        '''Write "verb name pid" to the indiserver control FIFO without blocking.
+        """
+        Write "verb name pid" to the indiserver control FIFO without blocking.
+
         "start" once when the input FIFO has been emptied, so indiserver registers us or resets
         its session with a previous instance, "alive" periodically so a restarted indiserver
-        registers us again. Returns True if written.'''
+        registers us again. Returns True if written.
+        """
         self._indi_announce_time = time.monotonic()
         line = f"{verb} {self.name} {os.getpid()}\n".encode()
         try:
@@ -454,7 +479,7 @@ class XDevice(Device):
         return tuple(getattr(self.client, '_interested_properties', ()))
 
     def _handle_client_message(self, message : messages.IndiDefSetDelMessage):
-        '''Mark watched properties of a deleted device as not received, and received again once defined.'''
+        """Mark watched properties of a deleted device as not received, and received again once defined."""
         if isinstance(message, messages.DelProperty):
             matches = [
                 (dev, name) for dev, name in self._client_interests()
@@ -481,8 +506,11 @@ class XDevice(Device):
                 self.log.exception("Failed to send getProperties for %s.%s", dev, name)
 
     def _resubscribe_client(self):
-        '''Re-send all watched-property requests after a generic getProperties, and re-request
-        deleted ones with backoff (1 s doubling to 60 s) until they are defined again.'''
+        """
+        Re-send all watched-property requests after a generic getProperties.
+
+        Also re-request deleted ones with backoff (1 s doubling to 60 s) until they are defined again.
+        """
         if not self.connected:
             return
         if self._client_resubscribe:

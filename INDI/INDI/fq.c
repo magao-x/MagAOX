@@ -201,7 +201,8 @@ static void prFQ(FQ *q)
 int main(int ac, char *av[])
 {
     FQ *q = newFQ(8);
-    int c, e = -1;
+    int e = -1;
+    char line[256];
     void *p;
 
     printf("Commands:\n");
@@ -209,32 +210,35 @@ int main(int ac, char *av[])
     printf(" p  = pop a letter\n");
     printf(" k  = peek into queue\n");
 
-    while ((c = fgetc(stdin)) != EOF)
+    while (fgets(line, sizeof(line), stdin) != NULL)
     {
-        switch (c)
+        for (char *cp = line; *cp != '\0'; cp++)
         {
-            case 'P':
-                pushFQ(q, (void *)('a' + (e = (e + 1) % 26)));
-                prFQ(q);
-                break;
-            case 'p':
-                p = popFQ(q);
-                if (p)
-                    printf("popped %c\n", (char)(int)p);
-                else
-                    printf("popped empty q\n");
-                prFQ(q);
-                break;
-            case 'k':
-                p = peekFQ(q);
-                if (p)
-                    printf("peeked %c\n", (char)(int)p);
-                else
-                    printf("peeked empty q\n");
-                prFQ(q);
-                break;
-            default:
-                break;
+            switch (*cp)
+            {
+                case 'P':
+                    pushFQ(q, (void *)('a' + (e = (e + 1) % 26)));
+                    prFQ(q);
+                    break;
+                case 'p':
+                    p = popFQ(q);
+                    if (p)
+                        printf("popped %c\n", (char)(int)p);
+                    else
+                        printf("popped empty q\n");
+                    prFQ(q);
+                    break;
+                case 'k':
+                    p = peekFQ(q);
+                    if (p)
+                        printf("peeked %c\n", (char)(int)p);
+                    else
+                        printf("peeked empty q\n");
+                    prFQ(q);
+                    break;
+                default:
+                    break;
+            }
         }
     }
 

@@ -294,15 +294,15 @@ inline bool xctrlLog::isOpen() const
 
 inline void xctrlLog::message( msgLevel level, const std::string &msg, bool console )
 {
-    // indexed by msgLevel, in its order: info, note, action, success, warning, error.  The colors are ANSI escapes:
-    // blue, green, yellow, red; "" is no color.
-    static const char *colors[] = { "", "", "\033[34m", "\033[32m", "\033[33m", "\033[31m" };
-    static const char *labels[] = { "", "note: ", "", "", "warning: ", "error: " };
-    int                l        = static_cast<int>( level );
-
     bool err = level == msgLevel::warning || level == msgLevel::error;
     if( console && !( level == msgLevel::warning && m_quiet ) )
     {
+        // indexed by msgLevel, in its order: info, note, action, success, warning, error.  The colors are ANSI
+        // escapes: blue, green, yellow, red; "" is no color.
+        static const char *colors[] = { "", "", "\033[34m", "\033[32m", "\033[33m", "\033[31m" };
+        static const char *labels[] = { "", "note: ", "", "", "warning: ", "error: " };
+        int                l        = static_cast<int>( level );
+
         bool          color = ( err ? m_colorErr : m_colorOut ) && colors[l][0]; // [0]: this level has a color
         std::ostream &os    = err ? std::cerr : std::cout;
         if( err )

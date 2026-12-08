@@ -21,6 +21,22 @@ namespace sys
 
 int sdNotify( const char *state )
 {
+    // a notification is a few short "KEY=value" lines; more than this is a mistake, not one to send
+    constexpr size_t maxState = 4096;
+
+    if( state == nullptr )
+    {
+        errno = EINVAL;
+        return -1;
+    }
+
+    size_t stateLen = strnlen( state, maxState );
+    if( stateLen == maxState )
+    {
+        errno = EMSGSIZE;
+        return -1;
+    }
+
     const char *path = getenv( "NOTIFY_SOCKET" );
     if( path == nullptr || path[0] == '\0' )
     {
@@ -38,7 +54,7 @@ int sdNotify( const char *state )
     memset( &addr, 0, sizeof( addr ) );
     addr.sun_family = AF_UNIX;
 
-    size_t len = strlen( path );
+    size_t len = strnlen( path, sizeof( addr.sun_path ) );
     if( len >= sizeof( addr.sun_path ) )
     {
         errno = ENAMETOOLONG;
@@ -58,7 +74,7 @@ int sdNotify( const char *state )
 
     ssize_t nw = sendto( fd,
                          state,
-                         strlen( state ),
+                         stateLen,
                          MSG_NOSIGNAL | MSG_DONTWAIT,
                          reinterpret_cast<struct sockaddr *>( &addr ),
                          offsetof( struct sockaddr_un, sun_path ) + len );

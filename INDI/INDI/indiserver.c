@@ -715,7 +715,7 @@ resetFifoDvr (DvrInfo *dp)
 	char buf[MAXRBUF];
 	long ndrop = 0;
 	int isnew = 0, nr = -1;
-	int i, nq, fl;
+	int nq, fl;
 
 	/* collect the reasons, a new instance includes falling behind */
 	while ((nr = read (dp->wakefd[0], buf, sizeof(buf))) > 0)
@@ -742,7 +742,7 @@ resetFifoDvr (DvrInfo *dp)
 
 	    /* forget snoops */
 	    pthread_rwlock_wrlock (&dp->sprops_rwlock);
-	    for (i = 0; i < dp->nsprops; i++)
+	    for (int i = 0; i < dp->nsprops; i++)
 		free (dp->sprops[i]);
 	    dp->nsprops = 0;
 	    pthread_rwlock_unlock (&dp->sprops_rwlock);
@@ -823,10 +823,10 @@ ctrlReaderThread (void *vp)
 	int fd = (int)(long)vp;
 	char buf[PIPE_BUF+1];
 	char *line, *nl;
-	int have = 0, nr;
+	int have = 0;
 
 	while (1) {
-	    nr = read (fd, buf + have, sizeof(buf) - 1 - have);
+	    int nr = read (fd, buf + have, sizeof(buf) - 1 - have);
 	    if (nr <= 0) {
 		if (nr < 0 && errno == EINTR)
 		    continue;
@@ -871,7 +871,8 @@ ctrlCommand (char *line)
 	char verb[32], arg[1024];
 	char *name;
 	DvrInfo *dp;
-	int pid = 0, oldpid, n, i;
+	int pid = 0, n, i;
+	size_t namelen;
 
 	n = sscanf (line, "%31s %1023s %d", verb, arg, &pid);
 	if (n < 2 || (strcmp (verb, "start") && strcmp (verb, "alive") && strcmp (verb, "restart"))) {
@@ -882,8 +883,9 @@ ctrlCommand (char *line)
 	/* bare FIFO driver name, as on our command line */
 	name = strrchr (arg, '/');
 	name = name ? name+1 : arg;
-	if (!isalnum ((unsigned char)name[0]) || strspn (name, namechars) != strlen (name)
-						|| strlen (name) >= MAXINDIDEVICE) {
+	namelen = strnlen (name, MAXINDIDEVICE);
+	if (!isalnum ((unsigned char)name[0]) || namelen >= MAXINDIDEVICE
+						|| strspn (name, namechars) != namelen) {
 	    logMessage ("Control FIFO: ignoring \"%s\", not a driver name\n", line);
 	    return;
 	}
@@ -898,7 +900,7 @@ ctrlCommand (char *line)
 	    }
 	    for (i = 0; i < ndvrinfo; i++) {
 		char *at = strchr (dvrinfo[i].name, '@');
-		if (at && at - dvrinfo[i].name == (long)strlen (name)
+		if (at && at - dvrinfo[i].name == (long)namelen
 					&& !strncmp (dvrinfo[i].name, name, at - dvrinfo[i].name)) {
 		    logMessage ("WARNING Control FIFO: ignoring \"%s\", %s is served by remote driver %s\n",
 		    		line, name, dvrinfo[i].name);
@@ -919,6 +921,8 @@ ctrlCommand (char *line)
 
 	/* known: reset session unless this is the same instance still alive */
 	if (!strcmp (verb, "alive")) {
+	    int oldpid;
+
 	    if (pid <= 0)
 		return;
 	    oldpid = __atomic_exchange_n (&dp->apppid, pid, __ATOMIC_RELAXED);

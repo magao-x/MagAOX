@@ -8,6 +8,7 @@
 #include <iostream>
 #include <signal.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -419,7 +420,8 @@ void IndiConnection::sendXml( const string &szXml ) const
                 ++m_nOutputDrops;
                 return;
             }
-            ::usleep( 1000 );
+            const struct timespec oneMs = { 0, 1000000 };
+            ::nanosleep( &oneMs, nullptr );
             ++waitedMs;
         }
         m_oOutputStalled = false;
