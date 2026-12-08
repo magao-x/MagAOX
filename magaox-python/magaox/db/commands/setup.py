@@ -5,8 +5,6 @@ import psycopg
 
 import xconf
 from ._base import BaseDbCommand
-from .. import fbs_to_sql
-from ... import constants
 
 log = logging.getLogger(__name__)
 
@@ -18,20 +16,17 @@ SETUP_SQL_FILES = ['setup_tables_and_indices.sql', 'setup_views.sql']
 class Setup(BaseDbCommand):
     '''Create tables and indices that are not already present in the configured database
     '''
-    schema_folder : pathlib.Path = xconf.field(default=(constants.DEFAULT_PREFIX / 'source' / 'MagAOX' / 'libMagAOX' / 'logger' / 'types' / 'schemas'))
     generate_only : bool = xconf.field(default=False, help="Whether to run the SQL generation from the flatlogs / flatbuffers schemata and output it")
 
     def generate_tables_sql(self):
-        sql_text = ""
-        for fn in self.schema_folder.glob('*.fbs'):
-            schema_text = open(fn).read()
-            one_sql_text = fbs_to_sql.fbs_to_sql(fn.stem, schema_text)
-            sql_text += one_sql_text + '\n'
-        return sql_text
+        return "".join(table.create_sql() + '\n' for table in self.log_tables().values())
 
     def initialize(self, conn : psycopg.Connection, telem_table_creation_sql : str):
         c = conn.cursor()
         with conn.transaction():
+            # log tables first, since the indices, functions, and views refer to them
+            log.debug("Running log table creation SQL:\n\n" + telem_table_creation_sql + "\n\n")
+            c.execute(telem_table_creation_sql)
             for sql_fpath in sorted(SETUP_SQL_PATH.glob('*.sql')):
                 log.debug(f"Loading SQL from {sql_fpath}")
                 init_sql = sql_fpath.read_text()
@@ -40,8 +35,6 @@ class Setup(BaseDbCommand):
                     continue
                 log.debug("Running SQL:\n\n" + init_sql + "\n\n")
                 c.execute(init_sql)
-            log.debug("Running telem type-specific table creation SQL:\n\n" + telem_table_creation_sql + "\n\n")
-            c.execute(telem_table_creation_sql)
 
     def main(self):
         telem_table_creation_sql = self.generate_tables_sql()

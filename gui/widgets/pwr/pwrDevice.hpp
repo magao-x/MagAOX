@@ -138,11 +138,15 @@ inline void circularTimeSeries<_T>::add( const T &val, const timespec &ts )
 
     // Increase m_currSize up until we reach the full size
     if( m_currSize < m_data.size() )
+    {
         ++m_currSize;
+    }
 
     // Wrap
     if( m_currPos >= m_data.size() )
+    {
         m_currPos = 0;
+    }
 }
 
 template <typename _T>
@@ -151,7 +155,9 @@ inline _T circularTimeSeries<_T>::value( size_t n )
     n += m_currPos;
 
     if( n >= m_currSize )
+    {
         n = 0;
+    }
 
     return m_data[n];
 }
@@ -162,7 +168,9 @@ inline timespec circularTimeSeries<_T>::timeStamp( size_t n )
     n += m_currPos;
 
     if( n >= m_data.size() )
+    {
         n = 0;
+    }
 
     return m_timeStamps[n];
 }
@@ -173,7 +181,9 @@ inline _T circularTimeSeries<_T>::lastVal()
     size_t n;
     // handle unsigned-ness
     if( m_currSize == 0 )
+    {
         return 0;
+    }
     n = m_currSize - 1;
 
     return value( n );
@@ -185,9 +195,13 @@ inline _T circularTimeSeries<_T>::lastTimeStamp()
     size_t n;
     // handle unsigned ness
     if( m_currPos == 0 )
+    {
         n = m_currSize - 1;
+    }
     else
+    {
         n = m_currPos - 1;
+    }
     return timeStamp( n );
 }
 
@@ -211,13 +225,17 @@ inline _T circularTimeSeries<_T>::averageLast( double avgTime )
     {
         dt = tsDiff( ts0, timeStamp( i ) );
         if( dt < 0 )
+        {
             break;
+        }
 
         avg += value( i );
         ++n;
 
         if( i == 0 )
+        {
             break;
+        }
         --i;
     }
 
@@ -280,8 +298,8 @@ struct pwrDevice : public QWidget
     /// Clear measurements or disable channels whose properties have been deleted.
     void handleDelProperty( const pcf::IndiProperty &ipRecv /**< [in] Deleted INDI property. */ );
 
-    /// Apply channel metadata, observed states, targets, or electrical measurements.
-    /** Unk and unrecognized channel state strings disable their slider; target-only updates preserve availability.
+    /// Apply channel metadata, observed states, or electrical measurements.
+    /** Unk and unrecognized channel state strings disable their slider. Text target-only updates leave it unchanged.
      */
     void handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] Received INDI property update. */ );
 
@@ -405,7 +423,9 @@ size_t pwrDevice::numChannels()
 pwrChannel *pwrDevice::channel( size_t channelNo )
 {
     if( channelNo >= m_numChannels )
+    {
         return nullptr;
+    }
 
     return m_channels[channelNo];
 }
@@ -430,7 +450,9 @@ void pwrDevice::onDisconnect()
 void pwrDevice::handleDelProperty( const pcf::IndiProperty &ipRecv )
 {
     if( ipRecv.getDevice() != deviceName() )
+    {
         return;
+    }
 
     if( ipRecv.getName() == "load" )
     {
@@ -464,7 +486,9 @@ void pwrDevice::handleDelProperty( const pcf::IndiProperty &ipRecv )
 void pwrDevice::handleSetProperty( const pcf::IndiProperty &ipRecv )
 {
     if( ipRecv.getDevice() != deviceName() )
+    {
         return;
+    }
 
     if( ipRecv.getName() == "channelOutlets" )
     {
@@ -537,46 +561,25 @@ void pwrDevice::handleSetProperty( const pcf::IndiProperty &ipRecv )
                     }
                 }
             }
-            else
+            else if( ipRecv.find( "state" ) )
             {
-                if( ipRecv.find( "target" ) )
-                {
-                    std::string target = ipRecv["target"].get();
+                std::string state = ipRecv["state"].get();
 
-                    if( target == "Int" )
-                    {
-                        m_channels[i]->switchTarget( pwrChState::Int );
-                    }
-                    else if( target == "On" )
-                    {
-                        m_channels[i]->switchTarget( pwrChState::On );
-                    }
-                    else if( target == "Off" )
-                    {
-                        m_channels[i]->switchTarget( pwrChState::Off );
-                    }
+                if( state == "On" )
+                {
+                    m_channels[i]->switchState( pwrChState::On );
                 }
-
-                if( ipRecv.find( "state" ) )
+                else if( state == "Int" )
                 {
-                    std::string state = ipRecv["state"].get();
-
-                    if( state == "On" )
-                    {
-                        m_channels[i]->switchState( pwrChState::On );
-                    }
-                    else if( state == "Int" )
-                    {
-                        m_channels[i]->switchState( pwrChState::Int );
-                    }
-                    else if( state == "Off" )
-                    {
-                        m_channels[i]->switchState( pwrChState::Off );
-                    }
-                    else
-                    {
-                        m_channels[i]->switchState( pwrChState::Unk );
-                    }
+                    m_channels[i]->switchState( pwrChState::Int );
+                }
+                else if( state == "Off" )
+                {
+                    m_channels[i]->switchState( pwrChState::Off );
+                }
+                else
+                {
+                    m_channels[i]->switchState( pwrChState::Unk );
                 }
             }
         }
@@ -609,21 +612,27 @@ void pwrDevice::handleSetProperty( const pcf::IndiProperty &ipRecv )
 double pwrDevice::current()
 {
     if( m_current.size() == 0 )
+    {
         return -1;
+    }
     return m_current.lastVal();
 }
 
 double pwrDevice::voltage()
 {
     if( m_voltage.size() == 0 )
+    {
         return -1;
+    }
     return m_voltage.averageLast( 10 );
 }
 
 double pwrDevice::frequency()
 {
     if( m_frequency.size() == 0 )
+    {
         return -1;
+    }
     return m_frequency.averageLast( 10 );
 }
 
