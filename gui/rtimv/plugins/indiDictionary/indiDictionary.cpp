@@ -173,14 +173,14 @@ int indiDictionary::attachDictionary( dictionaryT *dict, mx::app::appConfigurato
 
     if( m_ipAddress == "" || m_port <= 0 )
     {
-        pluginLogInfo( "not configured" );
+        pluginLogVerbose( "not configured" );
 
         m_enabled = false;
         return 1;
     }
     else
     {
-        pluginLogInfo( std::format( "enabling for {}:{}", m_ipAddress, m_port ) );
+        pluginLogVerbose( std::format( "enabling for {}:{}", m_ipAddress, m_port ) );
 
         m_enabled = true;
         checkConnection();
