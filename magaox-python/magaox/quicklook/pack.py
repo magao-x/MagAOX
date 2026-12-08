@@ -430,7 +430,13 @@ WHERE
         row_count = cur.fetchone()["count"]
         log.debug(f"{dev_ec['device']} {dev_ec['ec']} has {row_count} rows")
 
-        telem_range_query = SQL("SELECT * FROM {} WHERE device = %s AND ts BETWEEN %s AND %s ORDER BY ts ASC").format(table)
+        # generated (derived) columns are not part of the message
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s AND is_generated = 'NEVER' ORDER BY ordinal_position",
+            (dev_ec["ec"],),
+        )
+        columns = SQL(", ").join(Identifier(row["column_name"]) for row in cur.fetchall())
+        telem_range_query = SQL("SELECT {} FROM {} WHERE device = %s AND ts BETWEEN %s AND %s ORDER BY ts ASC").format(columns, table)
         cur.execute(telem_range_query + SQL(" LIMIT 1"), telem_query_args)
         one_example = cur.fetchone()
 

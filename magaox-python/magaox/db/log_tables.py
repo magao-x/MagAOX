@@ -8,13 +8,19 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from . import fbs_to_sql
+from .derived_columns import DERIVED_COLUMNS
 
 log = logging.getLogger(__name__)
 
 __all__ = [
+    'DerivedColumn',
     'LogTable',
+    'check_derived_columns',
     'load_log_tables',
 ]
+
+# PostgreSQL's NAMEDATALEN - 1
+MAX_IDENTIFIER_BYTES = 63
 
 def _enum_value(enum: fbs_to_sql.EnumDecl, value):
     # logdump prints enum identifiers, space separated for bit_flags combinations,
@@ -42,14 +48,58 @@ def _column_value(col: fbs_to_sql.Column, msg: dict):
     return value
 
 @dataclass
+class DerivedColumn:
+    '''Stored generated column holding a member of a JSONB field, cast to the member's type'''
+    name: str
+    sql_type: str
+    expression: str  # SQL extracting the member as text, e.g. "roi"->>'w'
+
+    def add_sql(self) -> str:
+        return f'ADD COLUMN IF NOT EXISTS "{self.name}" {self.sql_type} GENERATED ALWAYS AS (({self.expression})::{self.sql_type}) STORED'
+
+def _derived_column(schema: fbs_to_sql.Schema, path: str) -> DerivedColumn:
+    '''Resolve a ``field.member`` path against the schema'''
+    parts = path.split('.')
+    if len(parts) < 2:
+        raise ValueError(f"Derived column {path} must name a member of a struct or table field")
+
+    table = schema.root_type
+    for i, part in enumerate(parts):
+        field = next((f for f in schema.tables[table].fields if f.name == part), None)
+        if field is None:
+            raise KeyError(f"No field {'.'.join(parts[:i + 1])} in {schema.root_type}")
+
+        kind, ty = field.ftype
+        if i < len(parts) - 1:
+            if kind != "user" or ty not in schema.tables:
+                raise ValueError(f"{'.'.join(parts[:i + 1])} in {schema.root_type} is not a struct or table")
+            table = ty
+
+    if kind == "user" and ty in schema.enums:
+        sql_type = "TEXT"  # logdump prints enum identifiers
+    elif kind == "scalar":
+        sql_type = fbs_to_sql.sql_type_for_scalar(ty)
+    else:
+        raise ValueError(f"{path} in {schema.root_type} is not a scalar")
+
+    expression = f'"{parts[0]}"' + "".join(f"->'{p}'" for p in parts[1:-1]) + f"->>'{parts[-1]}'"
+    return DerivedColumn('_'.join(parts), sql_type, expression)
+
+@dataclass
 class LogTable:
     '''Table holding the records of one event code, with columns from that code's schema'''
     ec: str
     schema: fbs_to_sql.Schema
     columns: list[fbs_to_sql.Column]
+    derived: list[DerivedColumn]
 
     def create_sql(self) -> str:
-        return fbs_to_sql.create_table_sql(self.ec, self.schema)
+        create = fbs_to_sql.create_table_sql(self.ec, self.schema)
+        if not self.derived:
+            return create
+
+        adds = ",\n".join("  " + d.add_sql() for d in self.derived)
+        return create + f'\nALTER TABLE "{self.ec}"\n{adds};'
 
     def insert_sql(self) -> sql.Composed:
         names = ['ts', 'device'] + [c.name for c in self.columns]
@@ -63,8 +113,10 @@ class LogTable:
         '''Return insert parameters for a ``Telem`` or ``UserLog`` record'''
         return (rec.ts, rec.device) + tuple(_column_value(c, rec.msg) for c in self.columns)
 
-def load_log_tables(schema_folder: pathlib.Path, log_codes_file: pathlib.Path, extra_log_codes: list[str]) -> dict[str, LogTable]:
-    '''Return a LogTable for every ``telem_*`` event code in ``log_codes_file``, plus those in ``extra_log_codes``'''
+def load_log_tables(schema_folder: pathlib.Path, log_codes_file: pathlib.Path, extra_log_codes: list[str], derived_columns: dict[str, list[str]] = DERIVED_COLUMNS) -> dict[str, LogTable]:
+    '''Return a LogTable for every ``telem_*`` event code in ``log_codes_file``, plus those in ``extra_log_codes``,
+    with the derived columns listed for their codes in ``derived_columns``
+    '''
     schemas = {}
     tables = {}
     for line in pathlib.Path(log_codes_file).read_text().splitlines():
@@ -81,9 +133,47 @@ def load_log_tables(schema_folder: pathlib.Path, log_codes_file: pathlib.Path, e
             schemas[schema_name] = fbs_to_sql.parse_schema((pathlib.Path(schema_folder) / f"{schema_name}.fbs").read_text())
 
         schema = schemas[schema_name]
-        tables[ec] = LogTable(ec, schema, fbs_to_sql.table_columns(schema))
+        columns = fbs_to_sql.table_columns(schema)
+        derived = [_derived_column(schema, path) for path in derived_columns.get(ec, [])]
+
+        names = ['ts', 'device'] + [c.name for c in columns] + [d.name for d in derived]
+        if len(names) != len(set(names)):
+            raise ValueError(f"Derived column names for {ec} collide: {sorted(n for n in set(names) if names.count(n) > 1)}")
+
+        long_names = [n for n in names if len(n.encode()) > MAX_IDENTIFIER_BYTES]
+        if long_names:
+            raise ValueError(f"Column names for {ec} exceed {MAX_IDENTIFIER_BYTES} bytes: {long_names}")
+
+        tables[ec] = LogTable(ec, schema, columns, derived)
 
     missing = set(extra_log_codes) - tables.keys()
     if missing:
         raise ValueError(f"Event codes {sorted(missing)} are not in {log_codes_file}")
+
+    missing = set(derived_columns) - tables.keys()
+    if missing:
+        raise ValueError(f"Event codes {sorted(missing)} with derived columns are not stored in tables")
     return tables
+
+def check_derived_columns(cur, tables: dict[str, LogTable]):
+    '''Raise if a derived column already exists with a type other than its schema member's
+
+    ``ADD COLUMN IF NOT EXISTS`` leaves an existing column alone, so a member whose type changed in its
+    schema would otherwise fail every insert with a cast error.
+    '''
+    for table in tables.values():
+        for d in table.derived:
+            cur.execute('''
+                SELECT format_type(a.atttypid, a.atttypmod) AS existing, a.atttypid = %s::regtype AS matches
+                FROM pg_attribute a
+                WHERE a.attrelid = to_regclass(quote_ident(%s)) AND a.attname = %s AND NOT a.attisdropped
+            ''', (d.sql_type, table.ec, d.name))
+            row = cur.fetchone()
+            if row is None:
+                continue
+
+            if not row['matches']:
+                raise ValueError(
+                    f"{table.ec}.{d.name} is {row['existing']} but its schema member is now {d.sql_type}; "
+                    f"drop the column (ALTER TABLE {table.ec} DROP COLUMN \"{d.name}\") and rerun setup"
+                )
