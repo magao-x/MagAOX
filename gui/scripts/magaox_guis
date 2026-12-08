@@ -27,8 +27,6 @@ dmModeGUI ncpcModes &
 
 coronAlignGUI &
 
-sleep 10
+timingGUI &
 
-dmnorm.sh woofer
-dmnorm.sh tweeter
-dmnorm.sh ncpc
+konsole --separate --profile 'cursesINDI' --layout "$HOME/bin/gui_config/cursesINDI-konsole-layout.json" &
