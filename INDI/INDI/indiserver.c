@@ -843,7 +843,7 @@ ctrlReaderThread (void *vp)
 		ctrlCommand (line);
 		line = nl + 1;
 	    }
-	    have = strlen (line);
+	    have -= line - buf;		/* the unfinished line left in buf */
 	    if (have == sizeof(buf) - 1) {
 		logMessage ("Control FIFO %s: dropping %d bytes without a newline\n", ctrlpath, have);
 		have = 0;
@@ -1478,7 +1478,7 @@ static void *
 clientWriterThread (void *vp)
 {
 	ClInfo *cp = (ClInfo *)vp;
-	int nsent, nsend, nw;
+	int nsent, nw;
 	Msg *mp;
 
 
@@ -1511,7 +1511,7 @@ clientWriterThread (void *vp)
 
 		/* send */
 		for (nsent = 0; nsent < mp->used; nsent += nw) {
-		    nsend = mp->used - nsent;
+		    int nsend = mp->used - nsent;
 		    if (nsend > MAXWSIZ)
 			nsend = MAXWSIZ;
 		    nw = write (cp->s, mp->cp+nsent, nsend);
@@ -1725,7 +1725,7 @@ driverStderrReaderThread (void *vp)
 			line = nl + 1;
 	    }
 
-	    have = strlen (line);
+	    have -= line - buf;		/* the unfinished line left in buf */
 	    if (have == sizeof(buf) - 1) {
 			/* buffer full with no newline: log it as it is, as fgets would */
 			logMessage ("Driver %s: %s\n", dp->name, line);
@@ -1747,7 +1747,7 @@ static void *
 driverWriterThread (void *vp)
 {
 	DvrInfo *dp = (DvrInfo *)vp;
-	int nsent, nsend, nw;
+	int nsent, nw;
 	Msg *mp;
 
 	while (1) {
@@ -1779,7 +1779,7 @@ driverWriterThread (void *vp)
 
 		/* send */
 		for (nsent = 0; nsent < mp->used; nsent += nw) {
-		    nsend = mp->used - nsent;
+		    int nsend = mp->used - nsent;
 		    if (nsend > MAXWSIZ)
 			nsend = MAXWSIZ;
 		    nw = write (dp->wfd, mp->cp+nsent, nsend);
@@ -2298,7 +2298,7 @@ q2Clients (ClInfo *notme, int isblob, int isstream, char *dev, char *name, Msg *
 	for (i = 0; i < nclinfo; i++) {
 	    /* in use? notme? want this dev/name? blob? */
 	    cp = clinfo[i];
-	    if (!cp->active || cp == notme)
+	    if (cp == notme || !cp->active)
 		continue;
 	    if (isblob) {
 		if (findClBLOB (cp, dev, name) == B_NEVER)
@@ -2864,14 +2864,13 @@ logMessage (const char *fmt, ...)
 	pthread_mutex_unlock (&log_lock);
 }
 
-/* exactly like strncpy() but insures dst is terminated if src happens to have exactly n chars.
+/* copy at most n chars of src to dst, which must hold n+1, and always terminate it.
  */
 static char *
 strncpyz (char *dst, const char *src, int n)
 {
-	char *dp = strncpy (dst, src, n);
-	dp[n] = '\0';
-	return (dp);
+	snprintf (dst, (size_t)n + 1, "%s", src);
+	return (dst);
 }
 
 /* sleep that uses select(2), just to avoid the signals sleep(3) might use.

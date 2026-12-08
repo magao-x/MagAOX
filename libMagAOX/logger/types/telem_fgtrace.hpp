@@ -445,7 +445,7 @@ template <size_t slot>
 inline int64_t telem_fgtrace::overlap( void *buffer )
 {
     const auto *record = GetTelem_fgtrace_fb( buffer );
-    return record->present() & ( 1u << slot ) ? record->serial_overlap_ns()->Get( slot ) : -1;
+    return ( record->present() & ( 1u << slot ) ) ? record->serial_overlap_ns()->Get( slot ) : -1;
 }
 
 template <typename valueT, auto getter>
