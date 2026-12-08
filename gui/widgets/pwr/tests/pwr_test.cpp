@@ -35,7 +35,12 @@ TEST_CASE( "Power GUI decodes unknown channel states", "[pwrGUI]" )
     update.setName( "camera" );
     auto *slider   = device.channel( 0 )->channelSwitch();
     int   commands = 0;
-    QObject::connect( &device, &xqt::pwrDevice::chChange, [&commands]( pcf::IndiProperty & ) { ++commands; } );
+    QObject::connect( &device,
+                      &xqt::pwrDevice::chChange,
+                      [&commands]( pcf::IndiProperty & )
+                      {
+                          ++commands;
+                      } );
 
     for( const auto &state : { "Unk", "unexpected", "", "ON" } )
     {
@@ -76,6 +81,98 @@ TEST_CASE( "Power GUI decodes unknown channel states", "[pwrGUI]" )
     }
 }
 
+/** \brief A mixed virtual channel accepts either endpoint and waits for the requested observation.
+ * \ingroup pwrGUI_unit_test
+ */
+TEST_CASE( "Power GUI commands both endpoints from an intermediate state", "[pwrGUI]" )
+{
+    xqt::pwrDevice device;
+    device.deviceName( "vpdu1" );
+    device.setChannels( { "fwscind" } );
+
+    auto *channel = device.channel( 0 );
+    auto *slider  = channel->channelSwitch();
+
+    std::vector<pcf::IndiProperty> commands;
+    QObject::connect( &device,
+                      &xqt::pwrDevice::chChange,
+                      [&commands]( pcf::IndiProperty &ip )
+                      {
+                          commands.push_back( ip );
+                      } );
+
+    pcf::IndiProperty update( pcf::IndiProperty::Text, "vpdu1", "fwscind" );
+    update.add( pcf::IndiElement( "state" ) );
+    update.add( pcf::IndiElement( "target" ) );
+
+    for( const std::string target : { "Off", "On" } )
+    {
+        CAPTURE( target );
+        commands.clear();
+        update["state"]  = "Int";
+        update["target"] = target == "Off" ? "On" : "Off";
+        device.handleSetProperty( update );
+        REQUIRE( slider->isEnabled() );
+        REQUIRE( slider->sliderPosition() == 5 );
+
+        slider->setSliderPosition( 4 );
+        channel->sliderReleased();
+        CHECK( commands.empty() );
+        CHECK( slider->sliderPosition() == 5 );
+
+        const int endpoint = target == "Off" ? slider->minimum() : slider->maximum();
+        slider->setSliderPosition( endpoint );
+        channel->sliderReleased();
+        REQUIRE( commands.size() == 1 );
+        CHECK( commands.front().getType() == pcf::IndiProperty::Text );
+        CHECK( commands.front().getDevice() == "vpdu1" );
+        CHECK( commands.front().getName() == "fwscind" );
+        REQUIRE( commands.front().find( "target" ) );
+        CHECK( commands.front()["target"].get() == target );
+        CHECK( channel->changing() );
+        CHECK_FALSE( slider->isEnabled() );
+
+        update["state"] = update["target"].get();
+        device.handleSetProperty( update );
+        CHECK( channel->changing() );
+        CHECK_FALSE( slider->isEnabled() );
+
+        update["state"] = target;
+        device.handleSetProperty( update );
+        CHECK_FALSE( channel->changing() );
+        CHECK( slider->isEnabled() );
+        CHECK( slider->sliderPosition() == endpoint );
+    }
+}
+
+/** \brief A command timeout restores the latest observation and stops its timer.
+ * \ingroup pwrGUI_unit_test
+ */
+TEST_CASE( "Power sliders restore the latest observed state on timeout", "[pwrGUI]" )
+{
+    xqt::pwrChannel channel;
+    auto           *slider = channel.channelSwitch();
+    auto           *timer  = channel.findChild<QTimer *>();
+    REQUIRE( timer != nullptr );
+
+    for( auto observed : { xqt::pwrChState::Int, xqt::pwrChState::Off } )
+    {
+        channel.switchState( xqt::pwrChState::Int );
+        slider->setSliderPosition( slider->maximum() );
+        channel.sliderReleased();
+        REQUIRE( channel.changing() );
+        REQUIRE( timer->isActive() );
+
+        channel.switchState( observed );
+        CHECK_FALSE( slider->isEnabled() );
+        channel.timeOut();
+        CHECK_FALSE( channel.changing() );
+        CHECK_FALSE( timer->isActive() );
+        CHECK( slider->isEnabled() );
+        CHECK( slider->sliderPosition() == ( observed == xqt::pwrChState::Int ? 5 : slider->minimum() ) );
+    }
+}
+
 /** \brief Unknown enum values keep the last displayed position disabled without confirming a target.
  * \ingroup pwrGUI_unit_test
  */
@@ -84,7 +181,12 @@ TEST_CASE( "Power sliders reject unknown enum states", "[pwrGUI]" )
     xqt::pwrChannel channel;
     auto           *slider  = channel.channelSwitch();
     int             reached = 0;
-    QObject::connect( &channel, &xqt::pwrChannel::switchTargetReached, [&reached]() { ++reached; } );
+    QObject::connect( &channel,
+                      &xqt::pwrChannel::switchTargetReached,
+                      [&reached]()
+                      {
+                          ++reached;
+                      } );
 
     for( auto invalid :
          { xqt::pwrChState::Unk, static_cast<xqt::pwrChState>( -1 ), static_cast<xqt::pwrChState>( 99 ) } )
@@ -114,9 +216,13 @@ TEST_CASE( "Power sliders remain disabled after losing state during a command", 
     xqt::pwrChannel channel;
     auto           *slider   = channel.channelSwitch();
     int             commands = 0;
-    QObject::connect( &channel, &xqt::pwrChannel::switchOn, [&commands]( const std::string & ) { ++commands; } );
+    QObject::connect( &channel,
+                      &xqt::pwrChannel::switchOn,
+                      [&commands]( const std::string & )
+                      {
+                          ++commands;
+                      } );
     channel.switchState( xqt::pwrChState::Off );
-    channel.switchTarget( xqt::pwrChState::On );
     slider->setSliderPosition( slider->maximum() );
     channel.sliderReleased();
     REQUIRE( commands == 1 );
@@ -156,13 +262,22 @@ TEST_CASE( "Power sliders retain normal command completion", "[pwrGUI]" )
     auto           *slider      = channel.channelSwitch();
     int             onCommands  = 0;
     int             offCommands = 0;
-    QObject::connect( &channel, &xqt::pwrChannel::switchOn, [&onCommands]( const std::string & ) { ++onCommands; } );
-    QObject::connect( &channel, &xqt::pwrChannel::switchOff, [&offCommands]( const std::string & ) { ++offCommands; } );
+    QObject::connect( &channel,
+                      &xqt::pwrChannel::switchOn,
+                      [&onCommands]( const std::string & )
+                      {
+                          ++onCommands;
+                      } );
+    QObject::connect( &channel,
+                      &xqt::pwrChannel::switchOff,
+                      [&offCommands]( const std::string & )
+                      {
+                          ++offCommands;
+                      } );
     channel.switchState( xqt::pwrChState::Off );
 
     for( auto target : { xqt::pwrChState::On, xqt::pwrChState::Off } )
     {
-        channel.switchTarget( target );
         slider->setSliderPosition( target == xqt::pwrChState::On ? slider->maximum() : slider->minimum() );
         channel.sliderReleased();
         REQUIRE( channel.changing() );

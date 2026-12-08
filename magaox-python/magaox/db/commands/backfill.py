@@ -33,7 +33,7 @@ class LogDumpError(Exception):
 @xconf.config
 class Backfill(BaseDbCommand):
     """Process ``.bintel`` files found in data folders that don't already have ingest records
-    and populate the ``telem`` table
+    and populate the table for each telemetry event code
     """
 
     data_dirs : list[pathlib.Path] = xconf.field(default_factory=lambda: [DEFAULT_PREFIX / x for x in DEFAULT_DATA_DIRS])
@@ -109,7 +109,7 @@ class Backfill(BaseDbCommand):
             with conn.transaction():
                 cur = conn.cursor()
                 # n.b. there's a nested transaction here
-                ingest.batch_telem(conn, records)
+                ingest.batch_log_records(conn, self._log_tables, records)
                 ingest.record_file_ingest_time(cur, FileIngestTime(
                     ts=xfilename_to_utc_timestamp(fname),
                     device=name,
@@ -120,6 +120,7 @@ class Backfill(BaseDbCommand):
         return path
 
     def main(self):
+        self._log_tables = self.log_tables()
         for conn_name in self.databases:
             conn = self.databases[conn_name].connect()
             ingest.update_file_inventory(

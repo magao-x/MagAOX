@@ -52,7 +52,7 @@ int pwfsAlignment::attachOverlay( rtimvOverlayAccess &access, mx::app::appConfig
         }
     }
 
-    pluginLogInfo( std::format( "configured for {}", m_deviceName ) );
+    pluginLogVerbose( std::format( "configured for {}", m_deviceName ) );
     return 0;
 }
 

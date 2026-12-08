@@ -10,8 +10,9 @@ apps_basic = \
 	magAOXMaths \
 	timeSeriesSimulator \
 	mzmqClient
+
+# Apps for python testing
 pythonapps_basic = \
-	dbIngest \
 	magAOXMathsPy
 
 # Apps commmon to all MagAO-X control machines
@@ -24,6 +25,7 @@ apps_common = \
 	closedLoopIndi
 
 apps_aoc = \
+	upsMonitor \
 	virtualPDU \
 	trippLitePDU \
 	xt1121Ctrl \
@@ -63,11 +65,11 @@ apps_rtcicc = \
 	zaberCtrl \
 	zaberLowLevel \
 	picoMotorCtrl \
-	psfFit \
-	dbIngest
+	psfFit
 
 # Apps needed on RTC
 apps_rtc = \
+	upsMonitor \
 	alpaoCtrl \
 	ocam2KCtrl \
 	andorCtrl \
@@ -191,6 +193,7 @@ all_buildable_apps = \
 	timeSeriesSimulator \
 	trippLitePDU \
 	ttmModulator \
+	upsMonitor \
 	usbtempMon \
 	w2tcsOffloader \
 	xindiserver \

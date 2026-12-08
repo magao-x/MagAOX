@@ -305,6 +305,9 @@ bool verifyLogEntry( flatlogs::eventCodeT ev, char *log )
     case eventCodes::TELEM_PDU:
         verified = telem_pdu::verify( logBuff, len );
         break;
+    case eventCodes::TELEM_UPS:
+        verified = telem_ups::verify( logBuff, len );
+        break;
     case eventCodes::TELEM_ADCTRACK:
         verified = telem_adctrack::verify( logBuff, len );
         break;

@@ -76,6 +76,7 @@ INCLUDEDEPS= \
 	logger/types/string_log.hpp \
 	logger/types/telem_outlet.hpp \
 	logger/types/telem_pdu.hpp \
+	logger/types/telem_ups.hpp \
 	logger/types/telem_blockgains.hpp \
 	logger/types/telem_chrony_stats.hpp \
 	logger/types/telem_chrony_status.hpp \
@@ -205,6 +206,7 @@ logger/logMeta.o logger/logMap.o: logger/types/telem_dmsynco.hpp common/dmReader
 logger/logMeta.o logger/logMap.o: logger/types/telem_dmtimings.hpp common/dmTiming.hpp
 logger/logMeta.o: logger/types/telem_gpu.hpp logger/types/telem_irq.hpp logger/types/telem_raid.hpp
 logger/logMeta.o logger/logMap.o logger/types/telem.o: logger/types/telem_ocamdelay.hpp
+logger/logMeta.o logger/logMap.o logger/types/telem.o: logger/types/telem_ups.hpp
 logger/logBinarySchemata.o: logger/generated/logTypes.hpp logger/generated/binarySchemata.inc
 
 clean:

@@ -1,0 +1,105 @@
+jrmales@exao1:~$ upsc smx3000@localhost
+battery.charge: 100
+battery.date: 2024-10-15
+battery.date.maintenance: 2029-04-02
+battery.lifetime.status: LifeTimeStatusOK
+battery.lowruntimewarning: 150
+battery.temperature: 21.71875
+battery.voltage: 136.5
+device.mfr: APC
+device.model: Smart-UPS X3000
+device.part: SMX3000LVNC
+device.serial: AS2405336788
+device.type: ups
+driver.debug: 0
+driver.flag.allow_killpower: 0
+driver.name: apcmicrolink
+driver.parameter.hid_fallback: yes
+driver.parameter.pollinterval: 2
+driver.parameter.port: auto
+driver.parameter.productid: 0003
+driver.parameter.serial: AS2405336788
+driver.parameter.synchronous: auto
+driver.parameter.vendorid: 051d
+driver.state: updateinfo
+driver.version: 2.8.5.1904-1904+g61b83b635
+driver.version.internal: 0.07
+driver.version.usb: libusb-1.0.29 (API: 0x0100010B)
+experimental.microlink.battery.test.schedule: OnStartUp14Since
+experimental.microlink.diag.auth_refused: 0
+experimental.microlink.diag.auth_status: 0x0001
+experimental.microlink.diag.hid_fallback.active: 0
+experimental.microlink.diag.slave_password_echo: [redacted]
+experimental.outlet.group.1.status.cause: UPSStatusChange
+experimental.outlet.group.2.status.cause: UPSStatusChange
+experimental.outlet.group.3.status.cause: UPSStatusChange
+experimental.output.energy: 18142935
+experimental.output.voltage.setting: VAC120
+experimental.statistics.battery.totaltime: 16985
+experimental.statistics.battery.transfers: 56
+experimental.statistics.input.totaltime: 67984816
+experimental.statistics.output.totaltime: 64448373
+experimental.statistics.ups.totaltime: 68107654
+experimental.ups.calibration.result: None
+experimental.ups.load.apparent: 44.582031
+input.frequency: 59.976562
+input.quality: Acceptable
+input.sensitivity: reduced
+input.transfer.delay: NoDelay
+input.transfer.high: 130
+input.transfer.low: 103
+input.voltage: 111.75
+outlet.group.1.delay.reboot: 8
+outlet.group.1.delay.shutdown: 120
+outlet.group.1.delay.start: 0
+outlet.group.1.minimumreturnruntime: 0
+outlet.group.1.name: Outlet Group 1
+outlet.group.1.status: StateOn
+outlet.group.1.switchable: yes
+outlet.group.1.timer.reboot: NotActive
+outlet.group.1.timer.shutdown: NotActive
+outlet.group.1.timer.start: NotActive
+outlet.group.2.delay.reboot: 8
+outlet.group.2.delay.shutdown: 120
+outlet.group.2.delay.start: 0
+outlet.group.2.minimumreturnruntime: 0
+outlet.group.2.name: Outlet Group 2
+outlet.group.2.status: StateOn
+outlet.group.2.switchable: yes
+outlet.group.2.timer.reboot: NotActive
+outlet.group.2.timer.shutdown: NotActive
+outlet.group.2.timer.start: NotActive
+outlet.group.3.delay.reboot: 8
+outlet.group.3.delay.shutdown: 120
+outlet.group.3.delay.start: 0
+outlet.group.3.minimumreturnruntime: 0
+outlet.group.3.name: Outlet Group 3
+outlet.group.3.status: StateOn
+outlet.group.3.switchable: yes
+outlet.group.3.timer.reboot: NotActive
+outlet.group.3.timer.shutdown: NotActive
+outlet.group.3.timer.start: NotActive
+outlet.group.count: 3
+output.current: 11.46875
+output.frequency: 59.976562
+output.voltage: 111.75
+ups.beeper.status: enabled
+ups.display.language: en
+ups.efficiency: 96.601562
+ups.id: APC UPS
+ups.load: 46.71875
+ups.mfr: APC
+ups.mfr.date: 2024-02-03
+ups.model: Smart-UPS X3000
+ups.power: 1283.96
+ups.power.nominal: 2880
+ups.productid: 0003
+ups.realpower: 1261.41
+ups.realpower.nominal: 2700
+ups.serial: AS2405336788
+ups.status: OL
+ups.temperature: 21.71875
+ups.test.interval: 1209600
+ups.test.result: Passed Internal
+ups.vendorid: 051d
+jrmales@exao1:~$
