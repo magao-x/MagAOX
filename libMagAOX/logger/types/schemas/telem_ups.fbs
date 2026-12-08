@@ -1,0 +1,28 @@
+/// \file telem_ups.fbs
+/// \brief Current UPS measurements and polling availability.
+namespace MagAOX.logger;
+
+table Telem_ups_fb
+{
+    status:string;
+    alarm:string;
+    input_quality:string;
+    battery_lifetime_status:string;
+    self_test_result:string;
+    error:string;
+    battery_charge:double = null;
+    battery_runtime:double = null;
+    battery_voltage:double = null;
+    battery_temperature:double = null;
+    load:double = null;
+    real_power:double = null;
+    apparent_power:double = null;
+    temperature:double = null;
+    input_voltage:double = null;
+    input_frequency:double = null;
+    output_voltage:double = null;
+    output_frequency:double = null;
+    output_current:double = null;
+}
+
+root_type Telem_ups_fb;

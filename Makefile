@@ -22,6 +22,7 @@ apps_common = \
 	closedLoopIndi
 
 apps_aoc = \
+	upsMonitor \
 	virtualPDU \
 	trippLitePDU \
 	xt1121Ctrl \
@@ -65,6 +66,7 @@ apps_rtcicc = \
 
 # Apps needed on RTC
 apps_rtc = \
+	upsMonitor \
 	alpaoCtrl \
 	ocam2KCtrl \
 	andorCtrl \
@@ -188,6 +190,7 @@ all_buildable_apps = \
 	timeSeriesSimulator \
 	trippLitePDU \
 	ttmModulator \
+	upsMonitor \
 	usbtempMon \
 	w2tcsOffloader \
 	xindiserver \

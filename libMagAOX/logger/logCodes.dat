@@ -114,3 +114,4 @@ telem_qwppupil           20951    telem_qwppupil
 
 telem_outlet            12010    telem_outlet
 telem_pdu               12011    telem_pdu
+telem_ups               12012    telem_ups

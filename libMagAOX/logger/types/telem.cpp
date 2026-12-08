@@ -16,6 +16,7 @@ namespace logger
 timespec telem_alignloop::lastRecord      = { 0, 0 };
 timespec telem_outlet::lastRecord         = { 0, 0 };
 timespec telem_pdu::lastRecord            = { 0, 0 };
+timespec telem_ups::lastRecord            = { 0, 0 };
 timespec cred2_temps::lastRecord          = { 0, 0 };
 timespec ocam_temps::lastRecord           = { 0, 0 };
 timespec telem_blockgains::lastRecord     = { 0, 0 };
