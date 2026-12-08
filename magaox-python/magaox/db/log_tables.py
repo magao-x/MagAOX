@@ -29,12 +29,7 @@ def _enum_value(enum: fbs_to_sql.EnumDecl, value):
     return bits
 
 def _column_value(col: fbs_to_sql.Column, msg: dict):
-    value = msg
-    for key in col.path:
-        if not isinstance(value, dict) or key not in value:
-            return None
-        value = value[key]
-
+    value = msg.get(col.name)
     if value is None:
         return None
 
