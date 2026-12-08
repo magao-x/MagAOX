@@ -104,7 +104,29 @@ Per database:
 - `xtelemdb ingest` run end to end against a fake `logdump`, a temporary proclist and data directory, and a stub
   connection: telemetry, `user_log`, and file events were inserted and `text_log` skipped.  Reconnect after a failed
   batch checked the same way.
+- Derived columns: DDL checked for `telem_stdcam`, path validation errors, enum members as TEXT, and the type check
+  against a stub cursor.
 - Not yet run against a real PostgreSQL server: no local server was available.
+
+## Derived columns
+
+Typed columns derived from JSONB fields are added on top of the generated tables without changing the `.fbs`
+schemas.  `magaox/db/derived_columns.py` lists `field.member` paths per event code (initially `telem_stdcam`'s
+`roi.*`, `tempCtrl.temp`/`setpt`, and `shutter.state`).
+
+- `load_log_tables` resolves each path against the parsed schema to get the SQL type, naming the column with `_` for
+  `.` (`roi_w`).  It fails on unknown fields, non-scalar members, name collisions with schema fields, names over 63
+  bytes, and codes that have no table, so a renamed or removed member stops `setup` instead of yielding NULLs.
+- Enum members are TEXT, since the JSONB holds logdump's identifiers.
+- `LogTable.create_sql` appends one `ALTER TABLE ... ADD COLUMN IF NOT EXISTS ... GENERATED ALWAYS AS (...) STORED`
+  (PostgreSQL 12+), so adding entries to an existing database is a rerun of `xtelemdb setup`, rewriting the table
+  once.  Inserts name their columns, so ingest and backfill are unaffected.
+- Expressions are plain casts (`("roi"->>'w')::INTEGER`).  A missing member gives NULL; a value that cannot be cast
+  aborts the insert, which is wanted so a mismatch is seen rather than stored as NULL.  This can only happen if a
+  `.fbs` changes a member's type after the column exists, so `setup` first compares existing derived column types
+  with the schema (`check_derived_columns`) and fails with the `DROP COLUMN` needed.
+- Removing an entry does not drop its column; drop it by hand.
+- `xquicklook` `repack_telem` selects only non-generated columns, so derived columns do not appear in the zarr.
 
 ## Follow-ups
 
