@@ -1,5 +1,0 @@
-[pydocstyle]
-# Check everything except one rule of each mutually exclusive pair, which no docstring can satisfy together:
-# D213 (summary on the second line) contradicts D212 (summary on the first line), which we follow, and
-# D203 (blank line before a class docstring) contradicts D211 (no blank line), which we follow.
-ignore = D203,D213
