@@ -32,8 +32,7 @@ log = logging.getLogger()
 
 
 def sd_notify(state : str) -> bool:
-    """
-    Send a state notification such as "READY=1" or "WATCHDOG=1" to systemd.
+    """Send a state notification such as "READY=1" or "WATCHDOG=1" to systemd.
 
     Works as the C library function of the same name does. Does nothing unless systemd started us
     with Type=notify. Returns True if sent.
@@ -83,12 +82,10 @@ class BaseConfig:
         config_dict: typing.Optional[dict] = None,
         settings_strs: typing.Optional[list[str]] = None,
     ):
-        """
-        Initialize a class instance.
+        """Initialize a class instance.
 
         Uses config files from disk, and/or a dictionary of options, and/or overrides from the cli.
         """
-
         config_paths = []
         if isinstance(config_path_or_paths, str):
             config_paths.append(config_path_or_paths)
@@ -214,8 +211,7 @@ class IndiDeviceHandler(logging.Handler):
             self.device.connection.send(messages.Message(message=msg, device=self.device.name, timestamp=datetime.datetime.now(timezone.utc)))
 
 class XIndiFifoConnection(transports.IndiFifoConnection):
-    """
-    FIFO transport for the MagAO-X indiserver.
+    """FIFO transport for the MagAO-X indiserver.
 
     XDevice announces itself to indiserver with "start NAME PID" and "alive NAME PID" lines on the
     indiserver control FIFO.
@@ -226,8 +222,7 @@ class XIndiFifoConnection(transports.IndiFifoConnection):
         pass
 
     def drain_input(self):
-        """
-        Discard whatever is waiting in the input FIFO, sent to a previous instance.
+        """Discard whatever is waiting in the input FIFO, sent to a previous instance.
 
         Returns the number of bytes discarded.
         """
@@ -280,8 +275,7 @@ class XDevice(Device):
 
     @property
     def sleep_interval_sec(self):
-        """
-        Sleep between executions of loop().
+        """Sleep between executions of loop().
 
         Note this overrides the superclass class attribute with a read-only property
         referencing the config via `BaseConfig.sleep_interval_sec`.
@@ -356,8 +350,7 @@ class XDevice(Device):
 
     @classmethod
     def _get_indiserver_ctrl_path(cls):
-        """
-        Return the path of the indiserver control FIFO.
+        """Return the path of the indiserver control FIFO.
 
         It is [indiserver] f in is{MAGAOX_ROLE}.conf if set, else indiserver.ctrl with the driver
         FIFOs, the indiserver default.
@@ -443,8 +436,7 @@ class XDevice(Device):
         super().handle_message(message)
 
     def _announce(self, verb):
-        """
-        Write "verb name pid" to the indiserver control FIFO without blocking.
+        """Write "verb name pid" to the indiserver control FIFO without blocking.
 
         "start" once when the input FIFO has been emptied, so indiserver registers us or resets
         its session with a previous instance, "alive" periodically so a restarted indiserver
@@ -506,8 +498,7 @@ class XDevice(Device):
                 self.log.exception("Failed to send getProperties for %s.%s", dev, name)
 
     def _resubscribe_client(self):
-        """
-        Re-send all watched-property requests after a generic getProperties.
+        """Re-send all watched-property requests after a generic getProperties.
 
         Also re-request deleted ones with backoff (1 s doubling to 60 s) until they are defined again.
         """

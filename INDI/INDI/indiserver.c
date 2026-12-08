@@ -715,7 +715,7 @@ resetFifoDvr (DvrInfo *dp)
 	char buf[MAXRBUF];
 	long ndrop = 0;
 	int isnew = 0, nr = -1;
-	int nq, fl;
+	int nq;
 
 	/* collect the reasons, a new instance includes falling behind */
 	while ((nr = read (dp->wakefd[0], buf, sizeof(buf))) > 0)
@@ -727,7 +727,7 @@ resetFifoDvr (DvrInfo *dp)
 
 	if (isnew) {
 	    /* discard what the old instance left, without waiting for more */
-	    fl = fcntl (dp->rfd, F_GETFL);
+	    int fl = fcntl (dp->rfd, F_GETFL);
 	    (void) fcntl (dp->rfd, F_SETFL, fl | O_NONBLOCK);
 	    while ((nr = read (dp->rfd, buf, sizeof(buf))) > 0)
 		ndrop += nr;
@@ -871,7 +871,7 @@ ctrlCommand (char *line)
 	char verb[32], arg[1024];
 	char *name;
 	DvrInfo *dp;
-	int pid = 0, n, i;
+	int pid = 0, n;
 	size_t namelen;
 
 	n = sscanf (line, "%31s %1023s %d", verb, arg, &pid);
@@ -898,7 +898,7 @@ ctrlCommand (char *line)
 		logMessage ("Control FIFO: ignoring \"%s\", no driver %s\n", line, name);
 		return;
 	    }
-	    for (i = 0; i < ndvrinfo; i++) {
+	    for (int i = 0; i < ndvrinfo; i++) {
 		char *at = strchr (dvrinfo[i].name, '@');
 		if (at && at - dvrinfo[i].name == (long)namelen
 					&& !strncmp (dvrinfo[i].name, name, at - dvrinfo[i].name)) {
