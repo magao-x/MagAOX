@@ -22,17 +22,23 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
 
 ## Implementation
 
-- `magaox/db/fbs_to_sql.py`: `flatten_table` returns `Column` records (SQL name, JSON path, type, default,
-  nullability, enum) so the loader and the DDL come from the same flattening.  `parse_schema` and `table_columns`
-  are exposed, and the Lark parser is built once.
+- `magaox/db/fbs_to_sql.py`: `table_columns` returns a `Column` record (name, type, default, nullability, enum) per
+  field of the root table, so the loader and the DDL come from the same list.  Struct and table fields, and vectors
+  of them, are single JSONB columns.  `parse_schema` and `table_columns` are exposed, and the Lark parser is built
+  once.
+  - PR #498 unfolded the root's struct/table fields one level into `parent__child` columns.  That was dropped: only
+    `telem_stdcam` (`roi`, `tempCtrl`, `shutter`) holds nested data that is commonly queried, while the other six
+    affected codes (`alignloop`, `dmsynco`, `dmtimings`, `fgstage`, `fgtrace`, `ocamdelay`) are timing diagnostics,
+    and `telem_dmsynco` alone unfolded to 222 columns that still contained JSONB.  Without unfolding, column names
+    are the schema's field names, values are looked up by key, and `row_to_msg` needs no unflattening.
 - `magaox/db/log_tables.py` (new): `load_log_tables` reads `logCodes.dat` and the schemas into `LogTable`s, which
   produce the `CREATE TABLE`, the `INSERT` statement, and a row from a `Telem` / `UserLog` record.
-  - Values are found by following the column's JSON path; a missing key gives NULL.  logdump's JSON
+  - Values are looked up by the column name; a missing key gives NULL.  logdump's JSON
     (`flatbuffer_log::msgJSON`) always prints scalars and omits absent structs/tables/strings/vectors, which matches
     the nullability rules from PR #498.
   - logdump prints enum identifiers (`output_enum_identifiers`); these are converted back to numbers, OR-ing
     space-separated `bit_flags` combinations.  Unknown identifiers raise.
-  - JSONB columns (deeper nesting, vectors of structs) are written with `orjson`, which turns NaN into `null`.
+  - JSONB columns (structs, tables, and vectors of them) are written with `orjson`, which turns NaN into `null`.
   - Keys in the JSON with no column are dropped (e.g. the derived `average` that `telem_pupilfit` appends).
 - `magaox/db/config.py`: `BaseConfig` gains `schema_folder` (moved from `Setup`), `log_codes_file`,
   `extra_log_codes`, and `log_tables()`, so `setup`, `backfill`, and `ingest` share the table set.
@@ -45,9 +51,9 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
   the `observations` view (now `CREATE OR REPLACE`) read `telem_observer`.  The commented-out dynamic views over
   `telem` were removed since their names now belong to real tables.
 - Live ingest uses `batch_log_records` for telemetry and user logs (see below).
-- `magaox.db.fetch()` now requires `ec` and selects a column by its flattened name.
-- `xquicklook` `repack_telem` lists the `telem\_%` tables, and `row_to_msg` rebuilds the nested message from the
-  `parent__child` columns (converting NUMERIC back to int) so the zarr layout is unchanged.
+- `magaox.db.fetch()` now requires `ec` and selects a column by field name.
+- `xquicklook` `repack_telem` lists the `telem\_%` tables, and `row_to_msg` turns a row back into a message (JSONB
+  columns come back as dicts, NUMERIC is converted back to int) so the zarr layout is unchanged.
 
 ## Live ingest as a service
 
@@ -91,7 +97,8 @@ Per database:
 ## Verification
 
 - All 72 schemas parse, every one of the 60 `telem_*` codes plus `user_log` gets a table, and column names are unique
-  and within Postgres's 63-byte limit.  Generated SQL is unchanged by the `Column` refactor.
+  and within Postgres's 63-byte limit.  Generated SQL is unchanged by the `Column` refactor; dropping the unfolding
+  changes only the seven tables named above.
 - Row extraction checked offline on logdump-style JSON: struct arrays, NaN, absent optional structs, ulong max,
   enum identifiers, `user_log`, and skipping of `text_log` and unknown `telem_*` codes.
 - `xtelemdb ingest` run end to end against a fake `logdump`, a temporary proclist and data directory, and a stub
