@@ -72,7 +72,10 @@ the sizes do not match.
 - **Lockstep accuracy.** Both channels are written within microseconds of each other. After that, each DM goes
   through its own dmcomb, driver and mechanical response, which differ between the woofer and tweeter. Measure the
   difference with `dmTemporalResponse` if it matters, and shift one sequence when preparing the file.
-- **Real-time cost.** dmPlayback adds a reader on the trigger stream. Give it a cpuset with no equal- or
-  lower-priority SCHED_FIFO thread, and measure the effect on loop timing.
+- **Real-time cost.** dmPlayback adds a semaphore waiter on the trigger stream. It does not read the camera
+  pixels, so the expected cost to the camera's `fg_timing.delta_aw` is about 1-2 us, versus 8-10 us for pixel
+  readers. On the RTC use `cpuset=spare28` (CPU 28, L3 domain 24-31), which is away from the camera (32-39) and
+  loop/MVM (40-47) domains and has no other SCHED_FIFO thread. Keep the default semaphore wait rather than `spin`.
+  Check the placement with `semreaders.py camwfs`, and compare `delta_aw` and loop timing with playback off and on.
 - **dmcomb restarts.** Channels are opened at each start. If dmcomb recreates its channels during playback, stop and
   start again.

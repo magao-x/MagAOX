@@ -72,6 +72,7 @@ Play back recorded woofer (`dmwoofer`, saved at 250 Hz) and tweeter (`dmtweeter`
 
 - Playback rate is the trigger rate.  Recordings should be played with the camera at the recorded loop rate.
 - Another `camwfs` reader is a measurable change (AGENTS.md section 28).  Give the app a cpuset with no equal- or lower-priority SCHED_FIFO thread, and measure.
+- Placement: `spare28` (CPU 28), per `agents/plans/2026-10/rtc-cpuset-restructuring.md`.  L3 domain 24-31 holds recorders and reserves; the camera is in 32-39 and acquWFS/MVM in 40-47.  `spare26` is counterOffload's, `spare27` is the ad-hoc test set, `spare30` neighbours `camwfs_sw`; `spare42`/`spare46` are in the MVM domain.  dmPlayback waits on the semaphore without reading pixels, so expect ~1-2 us on `delta_aw` (vs 8-10 us for pixel readers).  On exao2 `semreaders.py camwfs` showed sem5 held by dmTemporalResponse, so dmPlayback will likely get sem3.
 - If the recorded streams are combined DM outputs (`dmNNdisp`), they include every channel.  Pass the flats, and zero or leave idle any other channels during playback.
 - The woofer and tweeter have different response times after dmcomb.  Compensation, if wanted, is an offline shift of `WINDEX` (or of the tweeter timeline) by the delay measured with `dmTemporalResponse`.
 
