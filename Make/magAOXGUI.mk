@@ -8,6 +8,9 @@
 #       TARGET=<name>
 #       include ../../../Make/magAOXGUI.mk
 #
+# and optionally, before the include, the taskbar icon (see desktop_install):
+#       ICON=<file in gui/resources/icons>
+#
 ####################################################
 
 
@@ -38,6 +41,11 @@ QMAKE_MAKEFILE := makefile.$(TARGET)
 # regenerating it on every install pass.
 QMAKE_DEPS := $(QMAKE_PROJECT) ../magaoxQtApp.pri
 
+# Optional: ICON=<file in gui/resources/icons> (see desktop_install below)
+ifneq ($(ICON),)
+  DESKTOP_INSTALL := desktop_install
+endif
+
 
 ##############################
 
@@ -51,8 +59,25 @@ $(TARGET): $(QMAKE_MAKEFILE)
 $(QMAKE_MAKEFILE): $(QMAKE_DEPS)
 	$(QMAKE) -makefile $(QMAKE_PROJECT)
 
-install: $(TARGET)
+install: $(TARGET) $(DESKTOP_INSTALL)
 	sudo install bin/$(TARGET) /usr/local/bin
+
+# Taskbar/launcher icon. Under Wayland, Qt 5 can't hand the compositor the
+# icon set with setWindowIcon(); KDE/GNOME instead look up a .desktop file
+# named after the window's app ID, which Qt sets to the executable name. So
+# when a GUI's Makefile sets ICON (a 256x256 file in gui/resources/icons, the
+# same one its .ui uses for windowIcon), install <TARGET>.desktop pointing at
+# it. NoDisplay keeps it out of application menus.
+ICON_DIR := /usr/local/share/icons/hicolor/256x256/apps
+ICON_NAME := magaox-$(basename $(ICON))
+DESKTOP_FILE := /usr/local/share/applications/$(TARGET).desktop
+
+.PHONY: desktop_install
+desktop_install:
+	sudo install -D --mode=0644 ../../resources/icons/$(ICON) $(ICON_DIR)/$(ICON_NAME).png
+	printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=$(TARGET)' \
+		'Exec=$(TARGET)' 'Icon=$(ICON_NAME)' 'NoDisplay=true' \
+		| sudo install -D --mode=0644 /dev/stdin $(DESKTOP_FILE)
 
 # A stale generated makefile can rerun qmake during distclean. Only recurse
 # when qmake and the generated makefile are both present.
