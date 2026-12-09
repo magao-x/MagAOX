@@ -34,10 +34,10 @@ xdmplayback -v tweeter=/opt/MagAOX/rawimages/dmtweeter woofer=/opt/MagAOX/rawima
 - Tweeter frames outside the woofer recording, or outside `utc_start`/`utc_end`, are dropped.
 - `tweeter_flat` and `woofer_flat` are optional FITS images, subtracted from every frame of that DM. Give them
   when the recordings are combined DM outputs (`dmNNdisp`), which include the flat and every other channel.
-- `total_time_sec` (default 900, i.e. 15 minutes) limits the span played, counted from `utc_start`, or from the first
+- `total_time_sec` (default 300, i.e. 5 minutes) limits the span played, counted from `utc_start`, or from the first
   tweeter archive if `utc_start` is not given. `utc_end`, if earlier, ends it sooner. A warning says how many later
   tweeter archives were left out. The span sets memory use: each second of tweeter at 2 kHz on a 50x50 DM is about
-  20 MB, so 15 minutes is about 18 GB.
+  20 MB, so 5 minutes is about 6 GB (about 11 GB at 3.6 kHz).
 - Archives are decoded in parallel by up to `max_workers` (default 16) threads, further limited by the CPUs this
   process may run on, which can be few on the RTC.
 
