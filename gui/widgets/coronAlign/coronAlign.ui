@@ -20,10 +20,19 @@
   <layout class="QHBoxLayout" name="mainLayout" stretch="0,1">
    <item>
     <layout class="QGridLayout" name="gridLayout">
-     <item row="2" column="1">
+     <property name="horizontalSpacing">
+      <number>12</number>
+     </property>
+     <property name="verticalSpacing">
+      <number>12</number>
+     </property>
+     <item row="1" column="1">
       <layout class="QVBoxLayout" name="verticalLayout">
        <item>
         <layout class="QHBoxLayout" name="horizontalLayout_2" stretch="1,1,1">
+         <property name="spacing">
+          <number>12</number>
+         </property>
          <item>
           <layout class="QVBoxLayout" name="piaaVLayout">
            <item>
@@ -53,6 +62,12 @@
              </item>
              <item>
               <layout class="QGridLayout" name="piaaButtonsLayout" rowstretch="1,0,0" columnstretch="1,0,0">
+               <property name="horizontalSpacing">
+                <number>6</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
                <property name="sizeConstraint">
                 <enum>QLayout::SetDefaultConstraint</enum>
                </property>
@@ -265,6 +280,12 @@
              </item>
              <item>
               <layout class="QGridLayout" name="piaa0ButtonsLayout" rowstretch="1,1,1" columnstretch="1,1,1">
+               <property name="horizontalSpacing">
+                <number>6</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
                <property name="sizeConstraint">
                 <enum>QLayout::SetDefaultConstraint</enum>
                </property>
@@ -439,6 +460,12 @@
              </item>
              <item>
               <layout class="QGridLayout" name="piaa1ButtonsLayout" rowstretch="1,0,0" columnstretch="1,0,0">
+               <property name="horizontalSpacing">
+                <number>6</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
                <property name="sizeConstraint">
                 <enum>QLayout::SetDefaultConstraint</enum>
                </property>
@@ -627,7 +654,10 @@
       </layout>
      </item>
      <item row="0" column="1">
-      <layout class="QHBoxLayout" name="horizontalLayout">
+      <layout class="QHBoxLayout" name="horizontalLayout" stretch="1,1,1">
+       <property name="spacing">
+        <number>12</number>
+       </property>
        <item>
         <layout class="QVBoxLayout" name="pupilVLayout">
          <item>
@@ -657,6 +687,12 @@
            </item>
            <item>
             <layout class="QGridLayout" name="pupilButtonsLayout" rowstretch="1,0,0" columnstretch="1,0,0">
+             <property name="horizontalSpacing">
+              <number>6</number>
+             </property>
+             <property name="verticalSpacing">
+              <number>6</number>
+             </property>
              <property name="sizeConstraint">
               <enum>QLayout::SetDefaultConstraint</enum>
              </property>
@@ -869,6 +905,12 @@
            </item>
            <item>
             <layout class="QGridLayout" name="focalButtonsLayout" rowstretch="1,0,0" columnstretch="1,0,0">
+             <property name="horizontalSpacing">
+              <number>6</number>
+             </property>
+             <property name="verticalSpacing">
+              <number>6</number>
+             </property>
              <property name="sizeConstraint">
               <enum>QLayout::SetDefaultConstraint</enum>
              </property>
@@ -1081,6 +1123,12 @@
            </item>
            <item>
             <layout class="QGridLayout" name="lyotButtonsLayout" rowstretch="1,0,0" columnstretch="1,0,0">
+             <property name="horizontalSpacing">
+              <number>6</number>
+             </property>
+             <property name="verticalSpacing">
+              <number>6</number>
+             </property>
              <property name="sizeConstraint">
               <enum>QLayout::SetDefaultConstraint</enum>
              </property>
@@ -1330,10 +1378,13 @@
        </item>
       </layout>
      </item>
-     <item row="3" column="1">
+     <item row="2" column="1">
       <layout class="QVBoxLayout" name="verticalLayout_2">
        <item>
         <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="1,1,1">
+         <property name="spacing">
+          <number>12</number>
+         </property>
          <item>
           <layout class="QVBoxLayout" name="piaaVLayout_2">
            <item>
@@ -1363,6 +1414,12 @@
              </item>
              <item>
               <layout class="QGridLayout" name="piaaButtonsLayout_2" rowstretch="1,0,0" columnstretch="1,0,0">
+               <property name="horizontalSpacing">
+                <number>6</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
                <property name="sizeConstraint">
                 <enum>QLayout::SetDefaultConstraint</enum>
                </property>
@@ -1575,6 +1632,12 @@
              </item>
              <item>
               <layout class="QGridLayout" name="piaa0ButtonsLayout_2" rowstretch="1,1,1" columnstretch="1,1,1">
+               <property name="horizontalSpacing">
+                <number>6</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
                <property name="sizeConstraint">
                 <enum>QLayout::SetDefaultConstraint</enum>
                </property>
@@ -1749,6 +1812,12 @@
              </item>
              <item>
               <layout class="QGridLayout" name="piaa1ButtonsLayout_2" rowstretch="1,0,0" columnstretch="1,0,0">
+               <property name="horizontalSpacing">
+                <number>6</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
                <property name="sizeConstraint">
                 <enum>QLayout::SetDefaultConstraint</enum>
                </property>
@@ -1936,7 +2005,7 @@
        </item>
       </layout>
      </item>
-     <item row="1" column="1">
+     <item row="3" column="1">
       <spacer name="verticalSpacer_7">
        <property name="orientation">
         <enum>Qt::Vertical</enum>
