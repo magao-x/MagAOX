@@ -317,7 +317,7 @@ class XDmPlayback(Command):
     utc_end: typing.Optional[str] = xconf.field(default=None, help="ISO UTC end of the span to play")
     overwrite: bool = xconf.field(default=False, help="Overwrite an existing output file")
     total_time_sec: float = xconf.field(
-        default=900.0, help="Maximum span of recorded time to play, from utc_start (or the first tweeter archive)"
+        default=300.0, help="Maximum span of recorded time to play, from utc_start (or the first tweeter archive)"
     )
     max_workers: int = xconf.field(
         default=16, help="Maximum parallel decoding threads, further limited by the CPUs available to this process"
