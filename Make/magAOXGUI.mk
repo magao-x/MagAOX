@@ -41,7 +41,8 @@ QMAKE_MAKEFILE := makefile.$(TARGET)
 # regenerating it on every install pass.
 QMAKE_DEPS := $(QMAKE_PROJECT) ../magaoxQtApp.pri
 
-# Optional: ICON=<file in gui/resources/icons> (see desktop_install below)
+# Optional: ICON=<file in gui/resources/icons, or icon-theme name>
+# (see desktop_install below)
 ifneq ($(ICON),)
   DESKTOP_INSTALL := desktop_install
 endif
@@ -65,16 +66,24 @@ install: $(TARGET) $(DESKTOP_INSTALL)
 # Taskbar/launcher icon. Under Wayland, Qt 5 can't hand the compositor the
 # icon set with setWindowIcon(); KDE/GNOME instead look up a .desktop file
 # named after the window's app ID, which Qt sets to the executable name. So
-# when a GUI's Makefile sets ICON (a 256x256 file in gui/resources/icons, the
-# same one its .ui uses for windowIcon), install <TARGET>.desktop pointing at
-# it. NoDisplay keeps it out of application menus.
+# when a GUI's Makefile sets ICON, install <TARGET>.desktop pointing at it.
+# NoDisplay keeps it out of application menus. ICON is either
+#   - a 256x256 file in gui/resources/icons (the same one its .ui uses for
+#     windowIcon), installed into the hicolor theme as magaox-<name>, or
+#   - a bare icon-theme name with no extension (e.g. `configure`), used as is.
 ICON_DIR := /usr/local/share/icons/hicolor/256x256/apps
-ICON_NAME := magaox-$(basename $(ICON))
+ifneq ($(suffix $(ICON)),)
+  ICON_NAME := magaox-$(basename $(ICON))
+else
+  ICON_NAME := $(ICON)
+endif
 DESKTOP_FILE := /usr/local/share/applications/$(TARGET).desktop
 
 .PHONY: desktop_install
 desktop_install:
-	sudo install -D --mode=0644 ../../resources/icons/$(ICON) $(ICON_DIR)/$(ICON_NAME).png
+ifneq ($(suffix $(ICON)),)
+	sudo install -D --mode=0644 ../../resources/icons/$(ICON) $(ICON_DIR)/$(ICON_NAME)$(suffix $(ICON))
+endif
 	printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=$(TARGET)' \
 		'Exec=$(TARGET)' 'Icon=$(ICON_NAME)' 'NoDisplay=true' \
 		| sudo install -D --mode=0644 /dev/stdin $(DESKTOP_FILE)
