@@ -21,7 +21,8 @@ It writes a multi-extension FITS file:
 | 2 | `WOOFER` | woofer frames at their recorded rate |
 | 3 | `WINDEX` | for each tweeter frame, the most recent woofer frame acquired at or before it |
 
-Settings are given as `key=value` (`xdmplayback -h` lists them; `-v` shows progress):
+Settings are given as `key=value`. `xdmplayback -h` lists them, and `-v` adds a log line per archive. Progress bars
+show how many seconds of the span have been read, first for the tweeter and then for the woofer.
 
 ```
 xdmplayback -v tweeter=/opt/MagAOX/rawimages/dmtweeter woofer=/opt/MagAOX/rawimages/dmwoofer \
@@ -33,9 +34,10 @@ xdmplayback -v tweeter=/opt/MagAOX/rawimages/dmtweeter woofer=/opt/MagAOX/rawima
 - Tweeter frames outside the woofer recording, or outside `utc_start`/`utc_end`, are dropped.
 - `tweeter_flat` and `woofer_flat` are optional FITS images, subtracted from every frame of that DM. Give them
   when the recordings are combined DM outputs (`dmNNdisp`), which include the flat and every other channel.
-- `output_max_size_gb` (default 8) limits memory. The decoded size of each DM's archives is estimated from the largest of
-  the headers of its first three and last archives, because the first archives are often partial. Only the earliest archives that fit are read, together with the woofer archives covering
-  them, and a warning says how many were left out. Raise the limit or narrow the time window to include them.
+- `total_time_sec` (default 900, i.e. 15 minutes) limits the span played, counted from `utc_start`, or from the first
+  tweeter archive if `utc_start` is not given. `utc_end`, if earlier, ends it sooner. A warning says how many later
+  tweeter archives were left out. The span sets memory use: each second of tweeter at 2 kHz on a 50x50 DM is about
+  20 MB, so 15 minutes is about 18 GB.
 - Archives are decoded in parallel by up to `max_workers` (default 16) threads, further limited by the CPUs this
   process may run on, which can be few on the RTC.
 
