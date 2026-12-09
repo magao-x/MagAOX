@@ -17,8 +17,8 @@
    <iconset>
     <normaloff>:/icons/flare.png</normaloff>:/icons/flare.png</iconset>
   </property>
-  <layout class="QFormLayout" name="formLayout">
-   <item row="0" column="0">
+  <layout class="QHBoxLayout" name="mainLayout" stretch="0,1">
+   <item>
     <layout class="QGridLayout" name="gridLayout">
      <item row="2" column="1">
       <layout class="QVBoxLayout" name="verticalLayout">
@@ -1951,7 +1951,7 @@
      </item>
     </layout>
    </item>
-   <item row="0" column="1">
+   <item>
     <layout class="QVBoxLayout" name="verticalLayout_3" stretch="2,2,2,3,2,2,2,2">
      <item>
       <widget class="xqt::stageStatus" name="fwpupil"/>
