@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from magaox.dm_playback import align_to_tweeter, expand_xrif_paths, make_playback_hdul
+from magaox import dm_playback
+from magaox.dm_playback import (
+    align_to_tweeter,
+    expand_xrif_paths,
+    limit_to_budget,
+    make_playback_hdul,
+    read_xrif_sequence,
+)
 
 MS = 1_000_000
 
@@ -12,11 +19,11 @@ MS = 1_000_000
 def test_align_holds_most_recent_woofer_frame():
     woofer_t = np.array([0, 4, 8, 12]) * MS
     tweeter_t = np.arange(-2, 15) * MS
-    tweeter_idx, woofer_slice, windex = align_to_tweeter(tweeter_t, woofer_t)
+    tweeter_slice, woofer_slice, windex = align_to_tweeter(tweeter_t, woofer_t)
 
     # tweeter frames before the first or after the last woofer frame are dropped
-    assert tweeter_t[tweeter_idx][0] == 0
-    assert tweeter_t[tweeter_idx][-1] == 12 * MS
+    assert tweeter_t[tweeter_slice][0] == 0
+    assert tweeter_t[tweeter_slice][-1] == 12 * MS
     assert woofer_slice == slice(0, 4)
     # a tweeter frame acquired at the same time as a woofer frame uses it
     assert list(windex) == [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3]
@@ -26,9 +33,9 @@ def test_align_holds_most_recent_woofer_frame():
 def test_align_window_trims_woofer_frames():
     woofer_t = np.array([0, 4, 8, 12]) * MS
     tweeter_t = np.arange(0, 13) * MS
-    tweeter_idx, woofer_slice, windex = align_to_tweeter(tweeter_t, woofer_t, start_ns=5 * MS, end_ns=9 * MS)
+    tweeter_slice, woofer_slice, windex = align_to_tweeter(tweeter_t, woofer_t, start_ns=5 * MS, end_ns=9 * MS)
 
-    assert list(tweeter_t[tweeter_idx] // MS) == [5, 6, 7, 8, 9]
+    assert list(tweeter_t[tweeter_slice] // MS) == [5, 6, 7, 8, 9]
     assert woofer_slice == slice(1, 3)
     assert list(windex) == [0, 0, 0, 1, 1]
 
@@ -77,8 +84,10 @@ def test_flat_shape_must_match(tmp_path):
 
 def test_expand_xrif_paths_keeps_archive_spanning_start(tmp_path):
     names = [f'dmtweeter_20261208120{m}00000000000.xrif' for m in range(5)]
-    for n in names:
-        (tmp_path / n).touch()
+    for i, n in enumerate(names):
+        sub = tmp_path / ('a' if i % 2 else 'b')  # archives in date subdirectories are found recursively
+        sub.mkdir(exist_ok=True)
+        (sub / n).touch()
     utc = datetime.timezone.utc
     paths = expand_xrif_paths(
         [str(tmp_path)],
@@ -86,3 +95,61 @@ def test_expand_xrif_paths_keeps_archive_spanning_start(tmp_path):
         end=datetime.datetime(2026, 12, 8, 12, 3, 0, tzinfo=utc),
     )
     assert [p.name for p in paths] == names[1:4]
+
+
+def _touch_archives(tmp_path, device, minutes):
+    paths = []
+    for m in minutes:
+        p = tmp_path / f'{device}_2026120812{m:02d}00000000000.xrif'
+        p.touch()
+        paths.append(p)
+    return paths
+
+
+def test_limit_to_budget_keeps_earliest_files_with_covering_woofer(tmp_path):
+    tweeter = _touch_archives(tmp_path, 'dmtweeter', range(0, 10))
+    woofer = _touch_archives(tmp_path, 'dmwoofer', range(0, 10, 2))
+
+    # 3 tweeter files end where tweeter file 3 (minute 3) starts, so woofer files at minutes 0 and 2 cover them
+    t, w = limit_to_budget(tweeter, woofer, 100, 10, max_bytes=3 * 100 + 2 * 10)
+    assert t == tweeter[:3]
+    assert w == woofer[:2]
+
+    t, w = limit_to_budget(tweeter, woofer, 100, 10, max_bytes=1e9)
+    assert t == tweeter and w == woofer
+
+    with pytest.raises(ValueError):
+        limit_to_budget(tweeter, woofer, 100, 10, max_bytes=50)
+
+
+def test_read_xrif_sequence_assembles_in_order(tmp_path, monkeypatch):
+    paths = _touch_archives(tmp_path, 'dmtweeter', range(7))
+    sizes = {p: 3 for p in paths}
+    sizes[paths[4]] = 5  # more frames than the example archive: the buffer grows
+    sizes[paths[6]] = 1  # partial last archive
+
+    def fake_decode(path):
+        i = paths.index(path)
+        n = sizes[path]
+        t = (np.arange(n) + 10 * i) * MS
+        return np.full((n, 2, 2), i, np.float32), t
+
+    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (3, (2, 2)))
+    monkeypatch.setattr(dm_playback, '_decode_xrif', fake_decode)
+    frames, times = read_xrif_sequence(paths, max_workers=2)
+
+    assert frames.shape == (sum(sizes.values()), 2, 2)
+    assert np.all(np.diff(times) > 0)
+    assert list(np.unique(frames[:, 0, 0])) == list(range(7))
+    assert np.count_nonzero(frames[:, 0, 0] == 4) == 5
+
+
+def test_read_xrif_sequence_rejects_shape_change(tmp_path, monkeypatch):
+    paths = _touch_archives(tmp_path, 'dmtweeter', range(2))
+    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (1, (2, 2)))
+    monkeypatch.setattr(
+        dm_playback, '_decode_xrif',
+        lambda p: (np.zeros((1, 3, 3) if p == paths[1] else (1, 2, 2), np.float32), np.array([paths.index(p)])),
+    )
+    with pytest.raises(ValueError):
+        read_xrif_sequence(paths)
