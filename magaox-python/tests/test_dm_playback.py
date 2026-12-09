@@ -7,9 +7,8 @@ from astropy.io import fits
 from magaox import dm_playback
 from magaox.dm_playback import (
     align_to_tweeter,
-    estimate_archive_shape,
     expand_xrif_paths,
-    limit_to_budget,
+    playback_window,
     make_playback_hdul,
     read_xrif_sequence,
 )
@@ -107,27 +106,25 @@ def _touch_archives(tmp_path, device, minutes):
     return paths
 
 
-def test_limit_to_budget_keeps_earliest_files_with_covering_woofer(tmp_path):
+def test_playback_window_limits_span(tmp_path):
     tweeter = _touch_archives(tmp_path, 'dmtweeter', range(0, 10))
-    woofer = _touch_archives(tmp_path, 'dmwoofer', range(0, 10, 2))
+    utc = datetime.timezone.utc
+    t0 = datetime.datetime(2026, 12, 8, 12, 0, tzinfo=utc)
 
-    # 3 tweeter files end where tweeter file 3 (minute 3) starts, so woofer files at minutes 0 and 2 cover them
-    t, w = limit_to_budget(tweeter, woofer, 100, 10, max_bytes=3 * 100 + 2 * 10)
-    assert t == tweeter[:3]
-    assert w == woofer[:2]
+    assert playback_window(tweeter, 120) == (t0, t0 + datetime.timedelta(seconds=120), True)
 
-    t, w = limit_to_budget(tweeter, woofer, 100, 10, max_bytes=1e9)
-    assert t == tweeter and w == woofer
+    start = t0 + datetime.timedelta(minutes=3)
+    assert playback_window(tweeter, 60, start) == (start, start + datetime.timedelta(seconds=60), True)
 
-    with pytest.raises(ValueError):
-        limit_to_budget(tweeter, woofer, 100, 10, max_bytes=50)
+    end = start + datetime.timedelta(seconds=30)
+    assert playback_window(tweeter, 60, start, end) == (start, end, False)
 
 
 def test_read_xrif_sequence_assembles_in_order(tmp_path, monkeypatch):
     paths = _touch_archives(tmp_path, 'dmtweeter', range(7))
     sizes = {p: 3 for p in paths}
-    sizes[paths[4]] = 5  # more frames than the example archive: the buffer grows
-    sizes[paths[6]] = 1  # partial last archive
+    sizes[paths[0]] = 1  # partial first archive
+    sizes[paths[4]] = 5  # alternating archive lengths
 
     def fake_decode(path):
         i = paths.index(path)
@@ -135,43 +132,19 @@ def test_read_xrif_sequence_assembles_in_order(tmp_path, monkeypatch):
         t = (np.arange(n) + 10 * i) * MS
         return np.full((n, 2, 2), i, np.float32), t
 
-    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (3, (2, 2)))
+    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (sizes[p], (2, 2)))
     monkeypatch.setattr(dm_playback, '_decode_xrif', fake_decode)
-    frames, times = read_xrif_sequence(paths, max_workers=2)
+    frames, times = read_xrif_sequence(paths, max_workers=2, window_ns=(0, 70 * MS))
 
     assert frames.shape == (sum(sizes.values()), 2, 2)
     assert np.all(np.diff(times) > 0)
     assert list(np.unique(frames[:, 0, 0])) == list(range(7))
     assert np.count_nonzero(frames[:, 0, 0] == 4) == 5
+    assert frames.base is not None and frames.base.shape[0] == frames.shape[0]  # preallocated exactly from headers
 
 
 def test_read_xrif_sequence_rejects_shape_change(tmp_path, monkeypatch):
     paths = _touch_archives(tmp_path, 'dmtweeter', range(2))
-    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (1, (2, 2)))
-    monkeypatch.setattr(
-        dm_playback, '_decode_xrif',
-        lambda p: (np.zeros((1, 3, 3) if p == paths[1] else (1, 2, 2), np.float32), np.array([paths.index(p)])),
-    )
+    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (1, (3, 3) if p == paths[1] else (2, 2)))
     with pytest.raises(ValueError):
         read_xrif_sequence(paths)
-
-
-def test_estimate_archive_shape_uses_largest_of_first_three_and_last(tmp_path, monkeypatch):
-    paths = _touch_archives(tmp_path, 'dmtweeter', range(6))
-    # partial archives at both ends of a recording gap, full ones after; archive 4 is never sampled
-    frames = dict(zip(paths, [7, 2, 50, 50, 99, 30]))
-    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (frames[p], (2, 2)))
-
-    assert estimate_archive_shape(paths) == (50, (2, 2), paths[2])
-    assert estimate_archive_shape(paths[:2]) == (7, (2, 2), paths[0])
-    assert estimate_archive_shape(paths[1:2]) == (2, (2, 2), paths[1])
-
-    frames[paths[5]] = 60
-    assert estimate_archive_shape(paths) == (60, (2, 2), paths[5])
-
-
-def test_estimate_archive_shape_rejects_mixed_shapes(tmp_path, monkeypatch):
-    paths = _touch_archives(tmp_path, 'dmtweeter', range(4))
-    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (5, (3, 3) if p == paths[-1] else (2, 2)))
-    with pytest.raises(ValueError):
-        estimate_archive_shape(paths)
