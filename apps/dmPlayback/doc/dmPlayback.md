@@ -21,18 +21,23 @@ It writes a multi-extension FITS file:
 | 2 | `WOOFER` | woofer frames at their recorded rate |
 | 3 | `WINDEX` | for each tweeter frame, the most recent woofer frame acquired at or before it |
 
+Settings are given as `key=value` (`xdmplayback -h` lists them; `-v` shows progress):
+
 ```
-xdmplayback --tweeter=/opt/MagAOX/rawimages/dmtweeter \
-            --woofer=/opt/MagAOX/rawimages/dmwoofer \
-            --utc_start=2026-12-08T03:10:00 --utc_end=2026-12-08T03:11:00 \
-            --tweeter_flat=<tweeter flat>.fits --woofer_flat=<woofer flat>.fits \
-            --output=playback.fits
+xdmplayback -v tweeter=/opt/MagAOX/rawimages/dmtweeter woofer=/opt/MagAOX/rawimages/dmwoofer \
+    utc_start=2026-12-08T03:10:00 utc_end=2026-12-08T03:11:00 \
+    tweeter_flat=<tweeter flat>.fits woofer_flat=<woofer flat>.fits output=playback.fits
 ```
 
-- `--tweeter` and `--woofer` take `.xrif` files or directories of them. Repeat an option to give more than one.
-- Tweeter frames outside the woofer recording, or outside `--utc_start`/`--utc_end`, are dropped.
-- `--tweeter_flat` and `--woofer_flat` are optional FITS images, subtracted from every frame of that DM. Give them
+- `tweeter` and `woofer` take `.xrif` files or directories, searched recursively. Separate several with commas.
+- Tweeter frames outside the woofer recording, or outside `utc_start`/`utc_end`, are dropped.
+- `tweeter_flat` and `woofer_flat` are optional FITS images, subtracted from every frame of that DM. Give them
   when the recordings are combined DM outputs (`dmNNdisp`), which include the flat and every other channel.
+- `output_max_size_gb` (default 8) limits memory. The decoded size of each DM's archives is estimated from the header
+  of its first archive. Only the earliest archives that fit are read, together with the woofer archives covering
+  them, and a warning says how many were left out. Raise the limit or narrow the time window to include them.
+- Archives are decoded in parallel by up to `max_workers` (default 16) threads, further limited by the CPUs this
+  process may run on, which can be few on the RTC.
 
 ## Configuration
 
