@@ -79,6 +79,7 @@ apps_rtc = \
 	dmSpeckle \
 	dmSyncopation \
 	counterOffload \
+	dmPlayback \
 	loopTimingMonitor \
 	w2tcsOffloader \
 	pwfsSlopeCalc \
@@ -142,6 +143,7 @@ all_buildable_apps = \
 	cacaoInterface \
 	closedLoopIndi \
 	dmMode \
+	dmPlayback \
 	dmPokeCenter \
 	dmPokeXCorr \
 	dmSpeckle \
