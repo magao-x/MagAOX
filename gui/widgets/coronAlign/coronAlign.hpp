@@ -4,6 +4,7 @@
 #ifndef coronAlign_hpp
 #define coronAlign_hpp
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -509,6 +510,17 @@ coronAlign::coronAlign( QWidget *Parent, Qt::WindowFlags f ) : xWidget( Parent, 
     ui.fwlyot->setup( "fwlyot" );
     ui.stagepiaa->setup( "stagepiaa" );
     ui.stageipiaa->setup( "stageipiaa" );
+
+    // Give all stage labels the widest one's width so the position drop-downs line up.
+    int stageLabelWidth = 0;
+    for( auto *stage : { ui.fwpupil, ui.fwfpm, ui.fwlyot, ui.stagepiaa, ui.stageipiaa } )
+    {
+        stageLabelWidth = std::max( stageLabelWidth, stage->labelWidthHint() );
+    }
+    for( auto *stage : { ui.fwpupil, ui.fwfpm, ui.fwlyot, ui.stagepiaa, ui.stageipiaa } )
+    {
+        stage->setLabelMinimumWidth( stageLabelWidth );
+    }
 
     initializeProperties();
     onDisconnect();
