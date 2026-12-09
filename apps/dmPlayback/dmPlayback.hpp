@@ -65,9 +65,9 @@ class dmPlayback : public MagAOXApp<true>, public dev::shmimMonitor<dmPlayback>
 
     bool m_loop{ false }; ///< Whether playback wraps to the first frame at the end of the file.
 
-    std::string m_tweeterChannel; ///< Tweeter dmcomb channel receiving the tweeter frames, e.g. dm01disp07.
+    std::string m_tweeterChannel; ///< Tweeter dmcomb channel receiving the tweeter frames, e.g. dm01dispNN.
 
-    std::string m_wooferChannel; ///< Woofer dmcomb channel receiving the woofer frames, e.g. dm00disp07.
+    std::string m_wooferChannel; ///< Woofer dmcomb channel receiving the woofer frames, e.g. dm00dispNN.
 
     ///@}
 
@@ -256,7 +256,7 @@ inline void dmPlayback::setupConfig()
                 "channel",
                 false,
                 "string",
-                "Tweeter dmcomb channel to write, e.g. dm01disp07.  Required." );
+                "Tweeter dmcomb channel to write, e.g. dm01dispNN.  Required." );
 
     config.add( "woofer.channel",
                 "",
@@ -266,7 +266,7 @@ inline void dmPlayback::setupConfig()
                 "channel",
                 false,
                 "string",
-                "Woofer dmcomb channel to write, e.g. dm00disp07.  Required." );
+                "Woofer dmcomb channel to write, e.g. dm00dispNN.  Required." );
 }
 
 inline int dmPlayback::loadConfigImpl( mx::app::appConfigurator &_config )
