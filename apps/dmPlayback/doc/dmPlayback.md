@@ -33,8 +33,8 @@ xdmplayback -v tweeter=/opt/MagAOX/rawimages/dmtweeter woofer=/opt/MagAOX/rawima
 - Tweeter frames outside the woofer recording, or outside `utc_start`/`utc_end`, are dropped.
 - `tweeter_flat` and `woofer_flat` are optional FITS images, subtracted from every frame of that DM. Give them
   when the recordings are combined DM outputs (`dmNNdisp`), which include the flat and every other channel.
-- `output_max_size_gb` (default 8) limits memory. The decoded size of each DM's archives is estimated from the header
-  of its first archive. Only the earliest archives that fit are read, together with the woofer archives covering
+- `output_max_size_gb` (default 8) limits memory. The decoded size of each DM's archives is estimated from the largest of
+  the headers of its first three and last archives, because the first archives are often partial. Only the earliest archives that fit are read, together with the woofer archives covering
   them, and a warning says how many were left out. Raise the limit or narrow the time window to include them.
 - Archives are decoded in parallel by up to `max_workers` (default 16) threads, further limited by the CPUs this
   process may run on, which can be few on the RTC.
