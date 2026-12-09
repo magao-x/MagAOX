@@ -1,0 +1,88 @@
+# Task Description
+
+Play back recorded woofer (`dmwoofer`, saved at 250 Hz) and tweeter (`dmtweeter`, saved at 2-3.6 kHz) command sequences on the two DMs in lockstep, through spare dmcomb channels.
+
+# Agent Findings and Plan
+
+*Status (2026-12-08): implemented on `jlong/dm-playback`.*
+
+## Findings
+
+- Each DM has its own cacao `DMcomb` process, which sums `dmNNdispMM` and updates when the sum of the channel `cnt0` counters changes.  Nothing in cacao/milk locks two DMs together, so lockstep must come from the writer.
+- Existing writers considered:
+  - `t2wOffloader` is the closest template.  It is triggered by `dev::shmimMonitor` and writes two streams in one `processImage`.
+  - `dmSpeckle` `arbcube` plays one cube on one channel, and runs are started over INDI.
+  - milk `creaimstream` writes frame 0 as soon as it starts.  Two instances can't be started on the same trigger, and an unattached output name creates a new stream that clobbers the channel.
+  - `xrif2shmim` creates and destroys its own 3D stream.
+  - `dmSyncopation` serves one DM per instance and is built for sub-frame production scheduling.
+- mxlib `fitsFile` opens files with cfitsio `fits_open_file`, so the extended filename syntax `file.fits[EXTNAME]` selects an extension.  No new FITS helper is needed.
+- xrif archives written by `streamWriter` hold the image cube, followed by a timing cube whose rows are `[cnt0, acqsec, acqnsec, wrtsec, wrtnsec]` (see `magaox-python/magaox/quicklook/pack.py`).  `fixr.XrifReader` reads each in turn from one file handle.
+
+## Design
+
+### Offline preparation (`xdmplayback`, magaox-python)
+
+- Inputs:
+  - tweeter and woofer `.xrif` file lists, or directories;
+  - an optional FITS flat for each DM;
+  - an optional UTC start/end window.
+- Uses acquisition times for alignment, and drops frames whose timestamp is zero, as `pack.py` does.
+- Restricts the tweeter timeline to `[first woofer time, last woofer time]` and the optional window.
+- `WINDEX[i]` is the most recent woofer frame acquired at or before tweeter frame i (zero-order hold).
+- Subtracts each flat, if given, from every frame of that DM.
+- Writes a multi-extension FITS file:
+
+| HDU | Name | Content |
+| --- | --- | --- |
+| 0 | primary | no data; provenance cards (frame counts, rates, time span, flat file names) |
+| 1 | `TWEETER` | float32 cube (N_t, H, W) |
+| 2 | `WOOFER` | float32 cube (N_w, H, W), native rate |
+| 3 | `WINDEX` | int32 (1, N_t), woofer plane for each tweeter plane |
+
+  `WINDEX` is stored 2-D because mxlib `fitsFile::naxes` returns -1 for missing axes.
+- Woofer frames are kept at their native rate, rather than upsampled to the tweeter rate, which keeps the file and the app's memory small.
+
+### Playback app (`dmPlayback`, RTC)
+
+- `MagAOXApp<true>` plus `dev::shmimMonitor` on the trigger stream (default `camwfs`), header-only as in `t2wOffloader`.
+- Config:
+  - `playback.file`
+  - `playback.loop` (default false)
+  - `tweeter.channel` and `woofer.channel`, both required (no default, because which channels are free is an instrument decision)
+  - shmimMonitor settings
+- On each trigger while playing:
+  - copy tweeter plane i into the tweeter channel (`streamCopy`, then `post()`, which increments `cnt0` and posts semaphores);
+  - write woofer plane `WINDEX[i]` only when it changes, so the woofer channel updates at its recorded rate;
+  - at the end, either wrap (`loop`) or stop.
+- Start: the `play` toggle opens both channels and checks their sizes against the cubes.  The first frames are written on the next trigger, so both DMs start on the same trigger.
+- Stop (the toggle, end of file, or shutdown) zeroes both channels.
+- All playback state is guarded by one mutex, which is uncontended during playback (INDI callbacks only take it on start/stop/load).
+- INDI:
+  - `play` toggle;
+  - `loop` toggle;
+  - `file` text, reloaded on change while stopped;
+  - `frame` read-only numbers `current` and `total`.
+
+## Scope and Caveats
+
+- Playback rate is the trigger rate.  Recordings should be played with the camera at the recorded loop rate.
+- Another `camwfs` reader is a measurable change (AGENTS.md section 28).  Give the app a cpuset with no equal- or lower-priority SCHED_FIFO thread, and measure.
+- If the recorded streams are combined DM outputs (`dmNNdisp`), they include every channel.  Pass the flats, and zero or leave idle any other channels during playback.
+- The woofer and tweeter have different response times after dmcomb.  Compensation, if wanted, is an offline shift of `WINDEX` (or of the tweeter timeline) by the delay measured with `dmTemporalResponse`.
+
+## Tests
+
+- C++ (`apps/dmPlayback/tests/dmPlayback_test.cpp`, streams in a private `MILK_SHM_DIR`):
+  - loading a playback file, with mismatched-length and out-of-range `WINDEX` rejected;
+  - per-trigger writes: tweeter `cnt0` advances every trigger, woofer only when `WINDEX` changes, with the right pixels;
+  - end of file: stops and zeroes, or wraps when looping;
+  - start rejects channels whose size does not match.
+- Python: alignment and zero-order hold, windowing, and flat subtraction on synthetic timestamps.
+
+## Implementation Log
+
+- 2026-12-08: plan written; app, tool and tests implemented.
+  - On the exao0 testbed (gcc-toolset-14): `dmPlayback` builds without warnings, and `dmPlayback_test` passes (157 assertions in 3 test cases).  `pytest magaox-python/tests/test_dm_playback.py` passes (6 tests).
+  - Round trip: a file written by `make_playback_hdul` and read with the same mxlib calls as `loadPlayback` gives rows = NAXIS1 = shmim width, the expected pixel orientation, and the expected `WINDEX`.
+  - `clang-format` is not installed on exao0, so it has not been run.
+  - Not yet run against live dmcomb channels or a real trigger stream.
