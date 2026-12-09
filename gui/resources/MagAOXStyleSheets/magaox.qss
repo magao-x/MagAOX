@@ -643,17 +643,12 @@ QPushButton
     outline: none;
 }
 
+/* Only what differs from QPushButton; size and padding come from there so
+   disabled buttons have the same room for their text. */
 QPushButton:disabled
 {
     background-color: #23262a;
-    border-width: 0.1ex;
     border-color: #454545;
-    border-style: solid;
-    padding-top: 0.5ex;
-    padding-bottom: 0.5ex;
-    padding-left: 1ex;
-    padding-right: 1ex;
-    border-radius: 0.2ex;
     color: #454545;
 }
 
