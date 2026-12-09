@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 __all__ = [
     'expand_xrif_paths',
     'xrif_header_shape',
+    'estimate_archive_shape',
     'limit_to_budget',
     'read_xrif_sequence',
     'align_to_tweeter',
@@ -85,6 +86,22 @@ def xrif_header_shape(path: pathlib.Path) -> tuple[int, tuple[int, int]]:
         xr.xrif_delete(reader)
 
 
+def estimate_archive_shape(paths: typing.Sequence[pathlib.Path]) -> tuple[int, tuple[int, int], pathlib.Path]:
+    '''Estimate the frames per archive and ``(height, width)`` from the headers of archives 0, 1, 2 and -1.
+
+    The first archives are often partial (the end of a recording, or the one
+    started before the time window and then the start of the next), so the
+    largest frame count among them is used.  Returns the archive it came from too.
+    '''
+    samples = [paths[i] for i in sorted({i % len(paths) for i in (0, 1, 2, -1) if -len(paths) <= i < len(paths)})]
+    headers = [(xrif_header_shape(p), p) for p in samples]
+    shapes = {shape for (_, shape), _ in headers}
+    if len(shapes) > 1:
+        raise ValueError(f"Archives have different frame shapes {shapes}: {samples}")
+    (frames, shape), path = max(headers, key=lambda h: h[0][0])
+    return frames, shape, path
+
+
 def limit_to_budget(
     tweeter_files: typing.Sequence[pathlib.Path],
     woofer_files: typing.Sequence[pathlib.Path],
@@ -108,7 +125,7 @@ def limit_to_budget(
 
     if best is None:
         raise ValueError(
-            f"One tweeter file and its woofer files need more than {max_bytes / 1e9:.2f} GB; raise output_max_size_gb"
+            f"One tweeter archive and its woofer archives need more than {max_bytes / 1e9:.2f} GB; raise output_max_size_gb"
         )
     return list(tweeter_files[:best[0]]), list(woofer_files[:best[1]])
 
@@ -134,7 +151,8 @@ def read_xrif_sequence(
 ) -> tuple[np.ndarray, np.ndarray]:
     '''Decode xrif archives in parallel into one float32 cube and acquisition times in ns, sorted by time.
 
-    The output is preallocated from the first archive's header, and at most
+    The output is preallocated from the archive headers (see
+    `estimate_archive_shape`), and at most
     ``2 * workers`` decoded archives are held at once, so peak memory stays
     close to the output size.  Frames with a zero timestamp (unfilled slots in
     the last archive) are dropped, and archives whose frame and timestamp
@@ -143,7 +161,7 @@ def read_xrif_sequence(
     if not paths:
         raise ValueError("No xrif files to read")
 
-    per_file, shape = xrif_header_shape(paths[0])
+    per_file, shape, example = estimate_archive_shape(paths)
     frames = np.empty((per_file * len(paths),) + shape, np.float32)
     times = np.empty(frames.shape[0], np.int64)
     workers = max(1, min(max_workers, len(os.sched_getaffinity(0)), len(paths)))
@@ -173,7 +191,7 @@ def read_xrif_sequence(
             if new_frames.shape[1:] != shape:
                 raise ValueError(f"{path} has frames of shape {new_frames.shape[1:]}, expected {shape}")
             if n + len(new_frames) > len(frames):
-                log.warning(f"{path} has more frames than {paths[0]}; growing the output buffer")
+                log.warning(f"{path} has more frames than {example}; growing the output buffer")
                 frames = np.concatenate([frames[:n], np.empty_like(frames)])
                 times = np.concatenate([times[:n], np.empty_like(times)])
             frames[n:n + len(new_frames)] = new_frames
@@ -303,9 +321,9 @@ class XDmPlayback(Command):
 
         sizes = []
         for files in (tweeter_files, woofer_files):
-            frames, (height, width) = xrif_header_shape(files[0])
+            frames, (height, width), example = estimate_archive_shape(files)
             sizes.append(frames * height * width * np.dtype(np.float32).itemsize)
-            log.info(f"Estimating {sizes[-1] / 1e6:.1f} MB per archive from {files[0]} ({frames} x {height} x {width})")
+            log.info(f"Estimating {sizes[-1] / 1e6:.1f} MB per archive from {example} ({frames} x {height} x {width})")
 
         used_t, used_w = limit_to_budget(tweeter_files, woofer_files, *sizes, self.output_max_size_gb * 1e9)
         if len(used_t) < len(tweeter_files):

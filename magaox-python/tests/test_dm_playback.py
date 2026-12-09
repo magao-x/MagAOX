@@ -7,6 +7,7 @@ from astropy.io import fits
 from magaox import dm_playback
 from magaox.dm_playback import (
     align_to_tweeter,
+    estimate_archive_shape,
     expand_xrif_paths,
     limit_to_budget,
     make_playback_hdul,
@@ -153,3 +154,24 @@ def test_read_xrif_sequence_rejects_shape_change(tmp_path, monkeypatch):
     )
     with pytest.raises(ValueError):
         read_xrif_sequence(paths)
+
+
+def test_estimate_archive_shape_uses_largest_of_first_three_and_last(tmp_path, monkeypatch):
+    paths = _touch_archives(tmp_path, 'dmtweeter', range(6))
+    # partial archives at both ends of a recording gap, full ones after; archive 4 is never sampled
+    frames = dict(zip(paths, [7, 2, 50, 50, 99, 30]))
+    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (frames[p], (2, 2)))
+
+    assert estimate_archive_shape(paths) == (50, (2, 2), paths[2])
+    assert estimate_archive_shape(paths[:2]) == (7, (2, 2), paths[0])
+    assert estimate_archive_shape(paths[1:2]) == (2, (2, 2), paths[1])
+
+    frames[paths[5]] = 60
+    assert estimate_archive_shape(paths) == (60, (2, 2), paths[5])
+
+
+def test_estimate_archive_shape_rejects_mixed_shapes(tmp_path, monkeypatch):
+    paths = _touch_archives(tmp_path, 'dmtweeter', range(4))
+    monkeypatch.setattr(dm_playback, 'xrif_header_shape', lambda p: (5, (3, 3) if p == paths[-1] else (2, 2)))
+    with pytest.raises(ValueError):
+        estimate_archive_shape(paths)
