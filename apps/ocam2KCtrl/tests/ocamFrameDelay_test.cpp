@@ -9,6 +9,7 @@
 #include "../../../libMagAOX/app/dev/frameGrabberTiming.hpp"
 #include "../../../libMagAOX/logger/logBinarySchemata.hpp"
 #include "../../../libMagAOX/logger/generated/logMemberAccessor.hpp"
+#include "../../../libMagAOX/logger/generated/logVerify.hpp"
 #include "../ocamFrameDelay.hpp"
 
 namespace libXWCTest::ocam2KCtrlTest
@@ -252,7 +253,9 @@ TEST_CASE( "OCAM cadence telemetry round trips through the logger", "[ocamFrameD
     flatlogs::bufferPtrT      envelope;
     REQUIRE( flatlogs::logHeader::createLog<telem_ocamdelay>(
                  envelope, { 1, 2 }, input, flatlogs::logPrio::LOG_TELEM ) == 0 );
-    CHECK( verifyLogEntry( telem_ocamdelay::eventCode, envelope.get() ) );
+    CHECK( logVerify( telem_ocamdelay::eventCode,
+                      flatlogs::logHeader::messageBuffer( envelope.get() ),
+                      flatlogs::logHeader::msgLen( envelope.get() ) ) );
     auto *payload = input.builder.GetBufferPointer();
     CHECK( telem_ocamdelay::msgString( payload, input.builder.GetSize() ).find( "atime_sum: 1000999999" ) !=
            std::string::npos );

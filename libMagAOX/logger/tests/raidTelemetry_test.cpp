@@ -7,6 +7,7 @@
 #include "../../libMagAOX.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "logTestFiles.hpp"
 
 #include <bit>
 #include <cstdint>
@@ -28,20 +29,16 @@ flatlogs::bufferPtrT raidEnvelope( const telem_raid::messageT &message /**< [in]
     return buffer;
 }
 
-/// Append a serialized RAID result to an in-memory device log for FITS metadata lookup.
+/// Append a serialized RAID result to a device's log file for FITS metadata lookup.
 void appendRAID( logMap<>                   &map /**< [in,out] device log map */,
+                 const std::string          &dir /**< [in] directory holding the log files */,
                  const telem_raid::messageT &message /**< [in] serialized RAID result */,
                  unsigned                    seconds /**< [in] log timestamp */ )
 {
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_raid>(
                  buffer, { seconds, 0 }, message, flatlogs::logPrio::LOG_TELEM ) == 0 );
-    map.m_appToFileMap["sysMon"].emplace( "sysMon_20260101000000000000000.bintel" );
-    auto      &memory = map.m_appToBufferMap["sysMon"];
-    const auto size   = flatlogs::logHeader::totalSize( buffer );
-    memory.m_memory.insert( memory.m_memory.end(), buffer.get(), buffer.get() + size );
-    memory.m_startTime = flatlogs::timespecX( 0, 0 );
-    memory.m_endTime   = flatlogs::timespecX( 100, 0 );
+    appendLogFileEntry( map, dir, "sysMon", "bintel", buffer );
 }
 /// \endcond
 
@@ -69,8 +66,10 @@ TEST_CASE( "RAID telemetry stores indexed numeric health", "[raidTelemetry]" )
     REQUIRE( raid::ok( payload ) == std::vector<unsigned>{ 1, 0, 0, 0, 1, 1, 0, 0, 0 } );
     REQUIRE( raid::degraded( payload ) == std::vector<unsigned>{ 0, 1, 0, 0, 0, 0, 0, 0, 0 } );
     auto buffer = raidEnvelope( message );
-    REQUIRE( raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( raid::eventCode, buffer.get() ) );
+    REQUIRE( raid::verify( flatlogs::logHeader::messageBuffer( buffer ), flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( raid::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto text = raid::msgString( payload, message.builder.GetSize() );
     REQUIRE( text.find( "[raid] status=1 checked=1234.5" ) == 0 );
     REQUIRE( text.find( "index=2 flags=165 active=3/4" ) != std::string::npos );
@@ -105,7 +104,8 @@ TEST_CASE( "RAID telemetry preserves empty inventories and collection outcomes",
         REQUIRE( telem_raid::ok( payload ).empty() );
         REQUIRE( telem_raid::degraded( payload ).empty() );
         auto buffer = raidEnvelope( message );
-        REQUIRE( telem_raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( telem_raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                     flatlogs::logHeader::msgLen( buffer ) ) );
     }
 }
 
@@ -141,12 +141,14 @@ TEST_CASE( "RAID telemetry rejects inconsistent array health", "[raidTelemetry]"
         INFO( array.m_active );
         raid::messageT message( raid::Ready, { array }, 10 );
         auto           buffer = raidEnvelope( message );
-        REQUIRE_FALSE( raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE_FALSE( raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                     flatlogs::logHeader::msgLen( buffer ) ) );
     }
 
     raid::messageT duplicate( raid::Ready, { { 0, raid::Valid | raid::OK, 0, 0 }, { 0, raid::Missing, 0, 0 } }, 10 );
     auto           buffer = raidEnvelope( duplicate );
-    REQUIRE_FALSE( raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                 flatlogs::logHeader::msgLen( buffer ) ) );
 }
 
 /// Reject malformed payloads, unknown collection codes, and invalid actual-check timestamps.
@@ -168,25 +170,29 @@ TEST_CASE( "RAID telemetry rejects invalid collection envelopes", "[raidTelemetr
         REQUIRE( std::bit_cast<uint64_t>( telem_raid::checkTime( builder.GetBufferPointer() ) ) ==
                  std::bit_cast<uint64_t>( value ) );
         auto buffer = raidEnvelope( message );
-        REQUIRE_FALSE( telem_raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE_FALSE( telem_raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                           flatlogs::logHeader::msgLen( buffer ) ) );
     }
 
     telem_raid::messageT invalidStatus( 6, {}, 10 );
     auto                 buffer = raidEnvelope( invalidStatus );
-    REQUIRE_FALSE( telem_raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( telem_raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                       flatlogs::logHeader::msgLen( buffer ) ) );
 
     telem_raid::messageT valid( telem_raid::Ready, {}, 10 );
     buffer = raidEnvelope( valid );
-    REQUIRE_FALSE( telem_raid::verify( buffer, 4 ) );
+    REQUIRE_FALSE( telem_raid::verify( flatlogs::logHeader::messageBuffer( buffer ), 4 ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( telem_raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( telem_raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                       flatlogs::logHeader::msgLen( buffer ) ) );
 
     auto &builder = valid.builder;
     builder.Clear();
     const auto start = builder.StartTable();
     builder.Finish( flatbuffers::Offset<Telem_raid_fb>( builder.EndTable( start ) ) );
     buffer = raidEnvelope( valid );
-    REQUIRE_FALSE( telem_raid::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( telem_raid::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                       flatlogs::logHeader::msgLen( buffer ) ) );
 }
 
 /// Numeric accessors expose aligned indices, policy bits, counts, and actual check time through standard dispatch.
@@ -225,9 +231,10 @@ TEST_CASE( "RAID telemetry metadata dispatch preserves aligned numeric health", 
     REQUIRE( time.accessor == reinterpret_cast<void *>( &telem_raid::checkTime ) );
     REQUIRE( telem_raid::getAccessor( "unknown" ).accessor == nullptr );
 
+    tempDir  logs( "raidTelemetry_cards" );
     logMap<> map;
-    appendRAID( map, message, 1 );
-    appendRAID( map, message, 20 );
+    appendRAID( map, logs.m_path, message, testLogTime + 1 );
+    appendRAID( map, logs.m_path, message, testLogTime + 20 );
 
     for( const auto &[member, expected] :
          std::vector<std::pair<std::string, std::string>>{ { "index", "0,5,8" },
@@ -239,7 +246,7 @@ TEST_CASE( "RAID telemetry metadata dispatch preserves aligned numeric health", 
     {
         logMeta metadata( { "sysMon", telem_raid::eventCode, member } );
         INFO( member );
-        REQUIRE( metadata.card( map, { 5, 0 }, { 10, 0 } ).valueStr() == expected );
+        REQUIRE( metadata.card( map, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } ).valueStr() == expected );
     }
 }
 

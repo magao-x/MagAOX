@@ -32,7 +32,9 @@ TEST_CASE( "saving telemetry reports activity without implying a transition", "[
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_saving_state>(
                  buffer, { 1, 0 }, message, flatlogs::logPrio::LOG_TELEM ) == 0 );
-    REQUIRE( logVerify( telem_saving_state::eventCode, buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_saving_state::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer ),
+                        flatlogs::logHeader::msgLen( buffer ) ) );
     const auto *payload = GetSaving_state_change_fb( flatlogs::logHeader::messageBuffer( buffer ) );
     REQUIRE( payload->state() == state );
     REQUIRE( payload->frameNo() == frame );

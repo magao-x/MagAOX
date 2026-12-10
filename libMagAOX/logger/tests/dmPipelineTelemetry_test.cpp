@@ -7,6 +7,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "../generated/logVerify.hpp"
 
 namespace libXWCTest
 {
@@ -152,8 +153,11 @@ TEST_CASE( "Synco telemetry preserves camera and trace-stage timing", "[dmPipeli
     cameraPublication.intervalPairs.median                                                = 502e-6;
     auto input  = message( camera, pipeline, cameraPublication );
     auto buffer = envelope( input );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto       *payload  = input.builder.GetBufferPointer();
     const auto *record   = GetTelem_dmsynco_fb( payload );
     const auto *observed = record->camera_timing();
@@ -270,7 +274,9 @@ TEST_CASE( "Synco diagnostic telemetry preserves absent and disabled availabilit
 {
     auto input  = message( {}, {} );
     auto buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
     REQUIRE( text.find( "camera_enabled=0 camera_valid=0" ) != std::string::npos );
     REQUIRE( text.find( "cameraAcquisitionInterval[n=0 valid=0]=unavailable" ) != std::string::npos );
@@ -287,7 +293,9 @@ TEST_CASE( "Synco diagnostic telemetry preserves absent and disabled availabilit
     pipeline.latePublicationChange = pipeline.earlyPublicationChange = {};
     auto warming                                                     = message( {}, pipeline );
     auto warmingBuffer                                               = envelope( warming );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, warmingBuffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( warmingBuffer.get() ),
+                        flatlogs::logHeader::msgLen( warmingBuffer.get() ) ) );
     auto unclassified      = samplePipeline();
     unclassified.threshold = 0;
     unclassified.late = unclassified.early = 0;
@@ -303,12 +311,16 @@ TEST_CASE( "Synco diagnostic telemetry preserves absent and disabled availabilit
 
     auto ordinary       = message( {}, unclassified );
     auto ordinaryBuffer = envelope( ordinary );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, ordinaryBuffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( ordinaryBuffer.get() ),
+                        flatlogs::logHeader::msgLen( ordinaryBuffer.get() ) ) );
 
     input.builder.Clear();
     input.builder.Finish( CreateTelem_dmsynco_fb( input.builder ) );
     auto legacy = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, legacy.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( legacy.get() ),
+                        flatlogs::logHeader::msgLen( legacy.get() ) ) );
     text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
     REQUIRE( text.find( "camera_timing=unavailable camera_pairs=unavailable pipeline_timing=unavailable "
                         "cameraWrite_timing=unavailable cameraWrite_pairs=unavailable" ) != std::string::npos );
@@ -324,7 +336,9 @@ TEST_CASE( "Synco diagnostic telemetry preserves absent and disabled availabilit
     legacyBuilder.add_camera_timing( acquisition );
     input.builder.Finish( legacyBuilder.Finish() );
     legacy = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, legacy.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( legacy.get() ),
+                        flatlogs::logHeader::msgLen( legacy.get() ) ) );
     text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
     REQUIRE( text.find( "camera_enabled=1 camera_valid=0" ) != std::string::npos );
     REQUIRE( text.find( "cameraWrite_timing=unavailable cameraWrite_pairs=unavailable" ) != std::string::npos );
@@ -428,7 +442,9 @@ TEST_CASE( "Synco diagnostic telemetry rejects impossible trace populations", "[
 
         auto input  = message( {}, pipeline );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -462,14 +478,18 @@ TEST_CASE( "Synco diagnostic telemetry rejects invalid camera cadence", "[dmPipe
 
         auto input  = message( camera, {} );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto input  = message( sampleCamera(), samplePipeline() );
     auto buffer = envelope( input );
-    REQUIRE_FALSE( telem_dmsynco::verify( buffer, 1 ) );
+    REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ), 1 ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
 }
 
 /// Validate independent camera publication populations without changing acquisition statistics.
@@ -501,7 +521,9 @@ TEST_CASE( "Synco diagnostic telemetry rejects invalid camera publication cadenc
 
         auto input  = message( sampleCamera(), {}, cameraPublication );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 

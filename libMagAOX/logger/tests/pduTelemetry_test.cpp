@@ -5,6 +5,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../../libMagAOX.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "logTestFiles.hpp"
 
 namespace libXWCTest
 {
@@ -17,9 +18,10 @@ namespace pduTelemetryTest
 {
 using namespace MagAOX::logger;
 /// \cond DOXYGEN_SUPPRESS_TEST_HARNESS
-/// Append an actual flatlog envelope to an in-memory device log for real metadata lookup.
+/// Append an actual flatlog envelope to a device's log file for real metadata lookup.
 template <class Type>
-void append( logMap<>                      &map /**< [in/out] in-memory log map */,
+void append( logMap<>                      &map /**< [in/out] log map */,
+             const std::string             &dir /**< [in] directory holding the log files */,
              const std::string             &device /**< [in] app name */,
              const typename Type::messageT &message /**< [in] actual FlatBuffer input */,
              unsigned                       seconds /**< [in] record timestamp */ )
@@ -27,12 +29,7 @@ void append( logMap<>                      &map /**< [in/out] in-memory log map 
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<Type>( buffer, { seconds, 0 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    map.m_appToFileMap[device].emplace( device + "_20260101000000000000000.bintel" );
-    auto &memory = map.m_appToBufferMap[device];
-    auto  size   = flatlogs::logHeader::totalSize( buffer );
-    memory.m_memory.insert( memory.m_memory.end(), buffer.get(), buffer.get() + size );
-    memory.m_startTime = flatlogs::timespecX( 0, 0 );
-    memory.m_endTime   = flatlogs::timespecX( 100, 0 );
+    appendLogFileEntry( map, dir, device, "bintel", buffer );
 }
 /// \endcond
 
@@ -52,10 +49,14 @@ TEST_CASE( "Outlet telemetry retains numeric signed states and numbering", "[pdu
         flatlogs::bufferPtrT buffer;
         REQUIRE( flatlogs::logHeader::createLog<telem_outlet>(
                      buffer, { 1, 0 }, message, flatlogs::logPrio::LOG_TELEM ) == 0 );
-        REQUIRE( telem_outlet::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-        REQUIRE( verifyLogEntry( telem_outlet::eventCode, buffer.get() ) );
+        REQUIRE( telem_outlet::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                       flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( logVerify( telem_outlet::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-        REQUIRE( !telem_outlet::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( !telem_outlet::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                        flatlogs::logHeader::msgLen( buffer ) ) );
     }
     telem_outlet::messageT missing( 0, {} );
     missing.builder.Clear();
@@ -85,10 +86,14 @@ TEST_CASE( "Electrical telemetry verifies samples and metadata dispatch", "[pduT
         flatlogs::bufferPtrT buffer;
         REQUIRE( flatlogs::logHeader::createLog<telem_pdu>( buffer, { 1, 0 }, message, flatlogs::logPrio::LOG_TELEM ) ==
                  0 );
-        REQUIRE( telem_pdu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-        REQUIRE( verifyLogEntry( telem_pdu::eventCode, buffer.get() ) );
+        REQUIRE( telem_pdu::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( logVerify( telem_pdu::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-        REQUIRE( !telem_pdu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( !telem_pdu::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                     flatlogs::logHeader::msgLen( buffer ) ) );
     }
     for( auto field : { "frequency", "voltage", "current", "valid" } )
     {
@@ -103,46 +108,40 @@ TEST_CASE( "Electrical telemetry verifies samples and metadata dispatch", "[pduT
 /** \ingroup pduTelemetry_unit_test */
 TEST_CASE( "PDU telemetry forms actual FITS metadata cards", "[pduTelemetry]" )
 {
+    tempDir                logs( "pduTelemetry_cards" );
     logMap<>               map;
     telem_outlet::messageT outlets( 1, { -1, 0, 1, 2 } );
-    append<telem_outlet>( map, "vpdu", outlets, 1 );
-    append<telem_outlet>( map, "vpdu", outlets, 20 );
-    char *prior = nullptr;
-    auto *start = map.m_appToBufferMap["vpdu"].m_memory.data();
-    INFO( "event " << flatlogs::logHeader::eventCode( start ) << " time "
-                   << flatlogs::logHeader::timespec( start ).time_s << " priority "
-                   << int( flatlogs::logHeader::logLevel( start ) ) << " size "
-                   << flatlogs::logHeader::totalSize( start ) << " bytes "
-                   << map.m_appToBufferMap["vpdu"].m_memory.size() );
-    REQUIRE( map.getPriorLog( prior, "vpdu", telem_outlet::eventCode, { 5, 0 } ) == 0 );
-    size_t envelopeSize = 0;
-    REQUIRE( logMapEntrySane( envelopeSize,
-                              map.m_appToBufferMap["vpdu"].m_memory.data(),
-                              map.m_appToBufferMap["vpdu"].m_memory.data() +
-                                  map.m_appToBufferMap["vpdu"].m_memory.size() ) );
+    append<telem_outlet>( map, logs.m_path, "vpdu", outlets, testLogTime + 1 );
+    append<telem_outlet>( map, logs.m_path, "vpdu", outlets, testLogTime + 20 );
+    logEntryRecord prior;
+    REQUIRE( map.getPriorEntry( prior, "vpdu", telem_outlet::eventCode, { testLogTime + 5, 0 } ) == 0 );
+    INFO( "event " << prior.m_eventCode << " time " << prior.m_ts.time_s << " priority " << int( prior.m_prio )
+                   << " size " << prior.m_entrySize << " bytes" );
+    REQUIRE( prior.m_integrity == logIntegrity::verified );
     logMeta states( { "vpdu", telem_outlet::eventCode, "states" } );
-    auto    card = states.card( map, { 5, 0 }, { 10, 0 } );
+    auto    card = states.card( map, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } );
     REQUIRE( card.keyword().find( "vpdu OUTLET STATES" ) != std::string::npos );
     INFO( states.unavailableReason() );
     REQUIRE( card.valueStr() == "-1,0,1,2" );
     logMeta first( { "vpdu", telem_outlet::eventCode, "first_outlet" } );
-    REQUIRE( first.card( map, { 5, 0 }, { 10, 0 } ).valueStr() == "1" );
+    REQUIRE( first.card( map, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } ).valueStr() == "1" );
     telem_pdu::messageT electrical( 60, 120, 4, true );
-    append<telem_pdu>( map, "pdu", electrical, 1 );
-    append<telem_pdu>( map, "pdu", electrical, 20 );
+    append<telem_pdu>( map, logs.m_path, "pdu", electrical, testLogTime + 1 );
+    append<telem_pdu>( map, logs.m_path, "pdu", electrical, testLogTime + 20 );
     for( const auto &[field, expected] : std::vector<std::pair<std::string, std::string>>{
              { "frequency", "60" }, { "voltage", "120" }, { "current", "4" }, { "valid", "1" } } )
     {
         logMeta value( { "pdu", telem_pdu::eventCode, field } );
-        auto    measured = value.card( map, { 5, 0 }, { 10, 0 } );
+        auto    measured = value.card( map, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } );
         REQUIRE( measured.valueStr() == expected );
     }
+    tempDir                largeLogs( "pduTelemetry_large" );
     logMap<>               large;
     telem_outlet::messageT many( 0, std::vector<int8_t>( 300, -1 ) );
-    append<telem_outlet>( large, "vpdu", many, 1 );
-    append<telem_outlet>( large, "vpdu", many, 20 );
+    append<telem_outlet>( large, largeLogs.m_path, "vpdu", many, testLogTime + 1 );
+    append<telem_outlet>( large, largeLogs.m_path, "vpdu", many, testLogTime + 20 );
     logMeta list( { "vpdu", telem_outlet::eventCode, "states" } );
-    REQUIRE( list.card( large, { 5, 0 }, { 10, 0 } ).valueStr() ==
+    REQUIRE( list.card( large, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } ).valueStr() ==
              telem_outlet::stateString( many.builder.GetBufferPointer() ) );
 }
 } // namespace pduTelemetryTest

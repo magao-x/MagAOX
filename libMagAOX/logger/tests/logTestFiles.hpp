@@ -19,6 +19,7 @@
 
 #include "../../file/fileTimes.hpp"
 #include "../../file/stdFileName.hpp"
+#include "../logExtensions.hpp"
 #include "../types/text_log.hpp"
 
 namespace libXWCTest
@@ -102,6 +103,35 @@ writeLogFile( const std::string       &basedir, ///< [in] base directory
     fout.close();
 
     return MagAOX::file::stdFileName<XWC_DEFAULT_VERBOSITY>( full );
+}
+
+/// Log time for tests that write log files: 2026-01-01 UTC.
+constexpr flatlogs::secT testLogTime = 1767225600;
+
+/// Append a log entry to an app's test log file, named for testLogTime, and add the file to a log map.
+template <class logMapT>
+void appendLogFileEntry( logMapT              &map,     ///< [in,out] the log map to add the file to
+                         const std::string    &basedir, ///< [in] base directory
+                         const std::string    &app,     ///< [in] app name
+                         const std::string    &baseExt, ///< [in] base extension, no '.', e.g. "bintel"
+                         flatlogs::bufferPtrT &entry    ///< [in] the entry, as made by logHeader::createLog
+)
+{
+    std::string fileName, relPath;
+    MagAOX::file::fileTimeRelPath( fileName,
+                                   relPath,
+                                   app,
+                                   MagAOX::logger::logExtensionForVersion( baseExt, flatlogs::logVersionDefault ),
+                                   testLogTime,
+                                   0 );
+    std::filesystem::create_directories( basedir + '/' + relPath );
+
+    std::string   full = basedir + '/' + relPath + '/' + fileName;
+    std::ofstream fout( full, std::ios::binary | std::ios::app );
+    fout.write( entry.get(), flatlogs::logHeader::totalSize( entry ) );
+    fout.close();
+
+    map.m_appToFileMap[app].insert( MagAOX::file::stdFileName<XWC_DEFAULT_VERBOSITY>( full ) );
 }
 
 /// Capture std::cerr for the lifetime of this object.

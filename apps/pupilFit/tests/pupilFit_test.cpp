@@ -150,7 +150,8 @@ std::vector<flatlogs::bufferPtrT> pupilFitHarness::records()
     m_tel.logThreadExec();
     std::vector<std::filesystem::path> files;
     for( const auto &entry : std::filesystem::recursive_directory_iterator( m_root ) )
-        if( entry.path().extension() == ".bintel" )
+        if( entry.path().extension() ==
+            MagAOX::logger::logExtensionForVersion( ".bintel", flatlogs::logVersionDefault ) )
             files.push_back( entry.path() );
     std::sort( files.begin(), files.end() );
     std::vector<flatlogs::bufferPtrT> result;
@@ -167,7 +168,9 @@ std::vector<flatlogs::bufferPtrT> pupilFitHarness::records()
             flatlogs::bufferPtrT buffer( static_cast<char *>( ::operator new( size ) ) );
             std::memcpy( buffer.get(), bytes.data() + offset, size );
             REQUIRE(
-                logVerify( flatlogs::logHeader::eventCode( buffer ), buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+                logVerify( flatlogs::logHeader::eventCode( buffer ),
+                           flatlogs::logHeader::messageBuffer( buffer ),
+                           flatlogs::logHeader::msgLen( buffer ) ) );
             result.push_back( buffer );
             offset += size;
         }
@@ -329,7 +332,9 @@ TEST_CASE( "pupilFit telemetry verifies wire contracts and derived means", "[pup
     telem_pupilfit::messageT    message( 42, { 123, 456 }, false, 3, true, pupils );
     flatlogs::bufferPtrT        buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_pupilfit>( buffer, { 1, 0 }, message, logPrio::LOG_TELEM ) == 0 );
-    REQUIRE( logVerify( telem_pupilfit::eventCode, buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_pupilfit::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer ),
+                        flatlogs::logHeader::msgLen( buffer ) ) );
     CHECK( sizeof( PupilFitResult ) == 5 * sizeof( float ) );
     auto *payload = flatlogs::logHeader::messageBuffer( buffer );
     CHECK( telem_pupilfit::average<&PupilFitResult::x>( payload ) == Approx( 6 ) );
@@ -343,13 +348,19 @@ TEST_CASE( "pupilFit telemetry verifies wire contracts and derived means", "[pup
     CHECK( json.find( "\"average\": {\"x\": 6" ) != std::string::npos );
     telem_pupilfit::messageT missing( 42, { 123, 456 }, false, 4, true, pupils );
     REQUIRE( flatlogs::logHeader::createLog<telem_pupilfit>( buffer, { 1, 0 }, missing, logPrio::LOG_TELEM ) == 0 );
-    CHECK_FALSE( logVerify( telem_pupilfit::eventCode, buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    CHECK_FALSE( logVerify( telem_pupilfit::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer ),
+                            flatlogs::logHeader::msgLen( buffer ) ) );
     pupils[1] = PupilFitResult( std::numeric_limits<float>::infinity(), 12, 8, 110, 10 );
     telem_pupilfit::messageT nonfinite( 42, { 123, 456 }, false, 3, true, pupils );
     REQUIRE( flatlogs::logHeader::createLog<telem_pupilfit>( buffer, { 1, 0 }, nonfinite, logPrio::LOG_TELEM ) == 0 );
-    CHECK_FALSE( logVerify( telem_pupilfit::eventCode, buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    CHECK_FALSE( logVerify( telem_pupilfit::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer ),
+                            flatlogs::logHeader::msgLen( buffer ) ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    CHECK_FALSE( logVerify( telem_pupilfit::eventCode, buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    CHECK_FALSE( logVerify( telem_pupilfit::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer ),
+                            flatlogs::logHeader::msgLen( buffer ) ) );
     CHECK( telem_pupilfit::getAccessor( "absent" ).accessor == nullptr );
     CHECK( telem_pupilfit_state::getAccessor( "absent" ).accessor == nullptr );
 }

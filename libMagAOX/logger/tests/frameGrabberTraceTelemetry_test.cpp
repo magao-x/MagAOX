@@ -5,6 +5,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "../generated/logVerify.hpp"
 
 namespace libXWCTest
 {
@@ -145,7 +146,9 @@ TEST_CASE( "Camera excursion records preserve chronological clocks and losses", 
     const auto              status = sampleStatus();
     telem_fgtrace::messageT message( source, status, 123, 456, source.evaluatedNs + 7000 );
     auto                    buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_fgtrace::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( eventCodeName( telem_fgtrace::eventCode ) == "telem_fgtrace" );
     auto       *payload = message.builder.GetBufferPointer();
     const auto *record  = GetTelem_fgtrace_fb( payload );
@@ -242,7 +245,9 @@ TEST_CASE( "Camera excursion metadata distinguishes absent neighbors and markers
     source.events[1].invalidMarkers = 1;
     telem_fgtrace::messageT message( source, sampleStatus(), 123, 456, source.evaluatedNs );
     auto                    buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_fgtrace::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto *payload = message.builder.GetBufferPointer();
     REQUIRE( project<uint64_t>( "id", payload ) == source.id );
     REQUIRE( project<uint32_t>( "present", payload ) == 15 );
@@ -396,7 +401,9 @@ TEST_CASE( "Camera excursion telemetry validates classification and shape", "[fr
 
         telem_fgtrace::messageT message( source, status, pid, tid, emitted );
         auto                    buffer = envelope( message );
-        REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto source       = sampleRecord();
@@ -414,12 +421,16 @@ TEST_CASE( "Camera excursion telemetry validates classification and shape", "[fr
     source.present        = 7;
     telem_fgtrace::messageT message( source, sampleStatus(), 123, 456, source.evaluatedNs );
     auto                    buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
-    REQUIRE_FALSE( telem_fgtrace::verify( buffer, 1 ) );
+    REQUIRE( logVerify( telem_fgtrace::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
+    REQUIRE_FALSE( telem_fgtrace::verify( flatlogs::logHeader::messageBuffer( buffer ), 1 ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
     flatlogs::bufferPtrT absent;
-    REQUIRE_FALSE( telem_fgtrace::verify( absent, 0 ) );
+    REQUIRE_FALSE( telem_fgtrace::verify( nullptr, 0 ) );
 }
 
 /// Reject incomplete vector shapes and duplicate slot identities instead of relying on implicit vector position.
@@ -461,7 +472,9 @@ TEST_CASE( "Camera excursion telemetry requires five identified neighbors and kn
         }
 
         auto buffer = envelope( message );
-        REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -484,7 +497,9 @@ TEST_CASE( "Camera excursion telemetry reads legacy marker vectors", "[frameGrab
     }
 
     auto buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_fgtrace::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto *payload = message.builder.GetBufferPointer();
     REQUIRE( project<int64_t>( "frame2_loopTailDoneNs", payload ) == source.events[2].markers[8] );
 
@@ -508,7 +523,9 @@ TEST_CASE( "Camera excursion telemetry reads legacy marker vectors", "[frameGrab
     auto *event = reinterpret_cast<flatbuffers::Table *>( const_cast<FgTraceEvent *>( record->events()->Get( 2 ) ) );
     flatbuffers::WriteScalar<uint32_t>( event->GetAddressOf( FgTraceEvent::VT_VALID ), 511 | ( 1u << 9 ) );
     auto invalidBuffer = envelope( message );
-    REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, invalidBuffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                              flatlogs::logHeader::messageBuffer( invalidBuffer.get() ),
+                              flatlogs::logHeader::msgLen( invalidBuffer.get() ) ) );
     REQUIRE( project<int64_t>( "frame2_rearmEnterNs", payload ) == -1 );
 }
 
@@ -524,7 +541,9 @@ TEST_CASE( "Camera excursion telemetry preserves explicit rearm and timeout stag
         auto                    source = extendedRecord( deferred );
         telem_fgtrace::messageT message( source, sampleStatus(), 123, 456, source.evaluatedNs );
         auto                    buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_fgtrace::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         auto *payload = message.builder.GetBufferPointer();
         REQUIRE( GetTelem_fgtrace_fb( payload )->events()->Get( 2 )->markers_ns()->size() == 12 );
 
@@ -558,7 +577,9 @@ TEST_CASE( "Camera excursion telemetry preserves explicit rearm and timeout stag
             missingEntry.events[2].valid &= ~( 1u << 9 );
             telem_fgtrace::messageT missingMessage( missingEntry, sampleStatus(), 123, 456, missingEntry.evaluatedNs );
             auto                    missingBuffer = envelope( missingMessage );
-            REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, missingBuffer.get() ) );
+            REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                                      flatlogs::logHeader::messageBuffer( missingBuffer.get() ),
+                                      flatlogs::logHeader::msgLen( missingBuffer.get() ) ) );
         }
 
         for( unsigned variant = 0; variant < 7; ++variant )
@@ -596,7 +617,9 @@ TEST_CASE( "Camera excursion telemetry preserves explicit rearm and timeout stag
 
             telem_fgtrace::messageT invalidMessage( invalid, sampleStatus(), 123, 456, invalid.evaluatedNs );
             auto                    invalidBuffer = envelope( invalidMessage );
-            REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, invalidBuffer.get() ) );
+            REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                                      flatlogs::logHeader::messageBuffer( invalidBuffer.get() ),
+                                      flatlogs::logHeader::msgLen( invalidBuffer.get() ) ) );
         }
     }
 }
@@ -625,7 +648,9 @@ TEST_CASE( "Camera excursion telemetry preserves incomplete deferred stage clock
 
         telem_fgtrace::messageT message( source, sampleStatus(), 123, 456, source.evaluatedNs );
         auto                    buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_fgtrace::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_fgtrace::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         auto *payload = message.builder.GetBufferPointer();
         REQUIRE_FALSE( project<bool>( "qualified", payload ) );
         REQUIRE( project<int64_t>( "frame2_rearmEnterNs", payload ) == -1 );
@@ -657,7 +682,9 @@ TEST_CASE( "Camera excursion telemetry preserves incomplete deferred stage clock
         event.invalidMarkers = 0;
         telem_fgtrace::messageT unreported( source, sampleStatus(), 123, 456, source.evaluatedNs );
         auto                    unreportedBuffer = envelope( unreported );
-        REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, unreportedBuffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                                  flatlogs::logHeader::messageBuffer( unreportedBuffer.get() ),
+                                  flatlogs::logHeader::msgLen( unreportedBuffer.get() ) ) );
     }
 
     auto legacy                     = sampleRecord();
@@ -675,7 +702,9 @@ TEST_CASE( "Camera excursion telemetry preserves incomplete deferred stage clock
     }
 
     auto legacyBuffer = envelope( legacyMessage );
-    REQUIRE_FALSE( verifyLogEntry( telem_fgtrace::eventCode, legacyBuffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_fgtrace::eventCode,
+                              flatlogs::logHeader::messageBuffer( legacyBuffer.get() ),
+                              flatlogs::logHeader::msgLen( legacyBuffer.get() ) ) );
 }
 
 } // namespace frameGrabberTraceTelemetryTest

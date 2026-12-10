@@ -196,7 +196,8 @@ std::vector<flatlogs::bufferPtrT> monitorHarness::records( bool telemetry, flatl
 
     for( const auto &entry : std::filesystem::recursive_directory_iterator( m_root ) )
     {
-        if( entry.path().extension() == ( telemetry ? ".bintel" : ".binlog" ) )
+        if( entry.path().extension() == MagAOX::logger::logExtensionForVersion( telemetry ? ".bintel" : ".binlog",
+                                                                                 flatlogs::logVersionDefault ) )
         {
             files.push_back( entry.path() );
         }
@@ -212,13 +213,16 @@ std::vector<flatlogs::bufferPtrT> monitorHarness::records( bool telemetry, flatl
 
         for( size_t offset = 0; offset < bytes.size(); )
         {
-            char  *entry = bytes.data() + offset;
-            size_t size{};
-            REQUIRE( logMapEntryExtentValid( size, entry, bytes.data() + bytes.size() ) );
+            char *entry = bytes.data() + offset;
 
-            if( flatlogs::logHeader::eventCode( entry ) == code )
+            flatlogs::parsedEntry parsed =
+                flatlogs::parseEntry( entry, bytes.size() - offset, flatlogs::logVersionDefault );
+            REQUIRE( parsed.status == flatlogs::entryStatus::checksumOk );
+            size_t size = parsed.entrySize;
+
+            if( parsed.eventCode == code )
             {
-                REQUIRE( verifyLogEntry( code, entry ) );
+                REQUIRE( logVerify( code, flatlogs::logHeader::messageBuffer( entry ), parsed.msgLen ) );
                 flatlogs::bufferPtrT record( new char[size], std::default_delete<char[]>{} );
                 std::copy_n( entry, size, record.get() );
                 found.push_back( std::move( record ) );
@@ -641,7 +645,9 @@ TEST_CASE( "UPS telemetry is readable through the registered logger", "[upsMonit
     telem_ups::messageT  message( sample );
     flatlogs::bufferPtrT record;
     REQUIRE( flatlogs::logHeader::createLog<telem_ups>( record, { 1, 0 }, message, logPrio::LOG_TELEM ) == 0 );
-    REQUIRE( verifyLogEntry( telem_ups::eventCode, record.get() ) );
+    REQUIRE( logVerify( telem_ups::eventCode,
+                        flatlogs::logHeader::messageBuffer( record.get() ),
+                        flatlogs::logHeader::msgLen( record.get() ) ) );
 
     auto      *payload  = flatlogs::logHeader::messageBuffer( record.get() );
     const auto rendered = telem_ups::msgString( payload, flatlogs::logHeader::msgLen( record.get() ) );
@@ -656,11 +662,13 @@ TEST_CASE( "UPS telemetry is readable through the registered logger", "[upsMonit
     REQUIRE( runtime.valType == logMeta::valTypes::Double );
     CHECK_FALSE( mx::math::isFinite( reinterpret_cast<double ( * )( void * )>( runtime.accessor )( payload ) ) );
     CHECK( logMemberAccessor( telem_ups::eventCode, "unknown" ).accessor == nullptr );
-    CHECK_FALSE( telem_ups::verify( record, 1 ) );
+    CHECK_FALSE( telem_ups::verify( flatlogs::logHeader::messageBuffer( record ), 1 ) );
     sample.m_error = "timed out";
     telem_ups::messageT conflicting( sample );
     REQUIRE( flatlogs::logHeader::createLog<telem_ups>( record, { 1, 0 }, conflicting, logPrio::LOG_TELEM ) == 0 );
-    CHECK_FALSE( verifyLogEntry( telem_ups::eventCode, record.get() ) );
+    CHECK_FALSE( logVerify( telem_ups::eventCode,
+                            flatlogs::logHeader::messageBuffer( record.get() ),
+                            flatlogs::logHeader::msgLen( record.get() ) ) );
 }
 
 } // namespace upsMonitorTest

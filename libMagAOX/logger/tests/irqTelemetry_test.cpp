@@ -5,6 +5,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "../generated/logVerify.hpp"
 
 #include <bit>
 #include <cstdint>
@@ -80,7 +81,9 @@ TEST_CASE( "IRQ telemetry stores compact flags without placement metadata", "[ir
     REQUIRE( telem_irq::expected( payload ).empty() );
     REQUIRE( telem_irq::msgString( payload, message.builder.GetSize() ) == "[irq] ok=1,0,1 checked=1234.500000" );
     auto buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_irq::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_irq::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( logMemberAccessor( telem_irq::eventCode, "ok" ).valType == logMeta::valTypes::Vector_UInt );
     REQUIRE( logMemberAccessor( telem_irq::eventCode, "ok" ).accessor == reinterpret_cast<void *>( &telem_irq::ok ) );
     REQUIRE( logMemberAccessor( telem_irq::eventCode, "checkTime" ).valType == logMeta::valTypes::Double );
@@ -131,8 +134,11 @@ TEST_CASE( "IRQ telemetry still decodes the original identified record layout", 
     flatlogs::bufferPtrT envelope;
     REQUIRE( flatlogs::logHeader::createLog<telem_irq>( envelope, { 1, 2 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE( telem_irq::verify( envelope, flatlogs::logHeader::msgLen( envelope ) ) );
-    REQUIRE( verifyLogEntry( telem_irq::eventCode, envelope.get() ) );
+    REQUIRE( telem_irq::verify( flatlogs::logHeader::messageBuffer( envelope ),
+                                flatlogs::logHeader::msgLen( envelope ) ) );
+    REQUIRE( logVerify( telem_irq::eventCode,
+                        flatlogs::logHeader::messageBuffer( envelope.get() ),
+                        flatlogs::logHeader::msgLen( envelope.get() ) ) );
     REQUIRE( logMemberAccessor( telem_irq::eventCode, "names" ).valType == logMeta::valTypes::Vector_String );
     REQUIRE( logMemberAccessor( telem_irq::eventCode, "checkTimes" ).valType == logMeta::valTypes::Vector_Double );
     REQUIRE( logMemberAccessor( telem_irq::eventCode, "warning" ).accessor ==
@@ -147,13 +153,15 @@ TEST_CASE( "IRQ telemetry still decodes the original identified record layout", 
     REQUIRE( telem_irq::groups( parser.builder_.GetBufferPointer() ) == groups );
     REQUIRE( telem_irq::checkTimes( parser.builder_.GetBufferPointer() )[1] == 101.5 );
 
-    REQUIRE_FALSE( telem_irq::verify( envelope, 4 ) );
+    REQUIRE_FALSE( telem_irq::verify( flatlogs::logHeader::messageBuffer( envelope ), 4 ) );
     auto raw = static_cast<unsigned char *>( flatlogs::logHeader::messageBuffer( envelope ) );
     raw[0]   = 0xff;
     raw[1]   = 0xff;
     raw[2]   = 0xff;
     raw[3]   = 0x7f;
-    REQUIRE_FALSE( verifyLogEntry( telem_irq::eventCode, envelope.get() ) );
+    REQUIRE_FALSE( logVerify( telem_irq::eventCode,
+                              flatlogs::logHeader::messageBuffer( envelope.get() ),
+                              flatlogs::logHeader::msgLen( envelope.get() ) ) );
 }
 
 /// Compact flags must be boolean, the representation must be unambiguous, and check times must be finite.
@@ -162,7 +170,9 @@ TEST_CASE( "IRQ telemetry rejects malformed compact records", "[irqTelemetry]" )
 {
     telem_irq::messageT message( { 2 }, 1 );
     auto                buffer = envelope( message );
-    REQUIRE_FALSE( verifyLogEntry( telem_irq::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_irq::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
 
     for( double time : { -1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN() } )
     {
@@ -176,20 +186,26 @@ TEST_CASE( "IRQ telemetry rejects malformed compact records", "[irqTelemetry]" )
         REQUIRE( std::bit_cast<std::uint64_t>( telem_irq::checkTime( invalidTime.builder.GetBufferPointer() ) ) ==
                  std::bit_cast<std::uint64_t>( time ) );
         buffer = envelope( invalidTime );
-        REQUIRE_FALSE( verifyLogEntry( telem_irq::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_irq::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     message.builder.Clear();
     message.builder.Finish( CreateTelem_irq_fb( message.builder ) );
     buffer = envelope( message );
-    REQUIRE_FALSE( verifyLogEntry( telem_irq::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_irq::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
 
     message.builder.Clear();
     auto groups = message.builder.CreateVector( std::vector<flatbuffers::Offset<IrqGroup>>{} );
     auto flags  = message.builder.CreateVector( std::vector<uint8_t>{ 1 } );
     message.builder.Finish( CreateTelem_irq_fb( message.builder, groups, flags, 1 ) );
     buffer = envelope( message );
-    REQUIRE_FALSE( verifyLogEntry( telem_irq::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_irq::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
 }
 
 /// State comparisons suppress unchanged checks but retain IRQ identity and validity changes.
@@ -215,7 +231,9 @@ TEST_CASE( "IRQ telemetry state comparison excludes check time only", "[irqTelem
     REQUIRE_FALSE( telem_irq::warning( payload ) );
     REQUIRE( telem_irq::msgString( payload, empty.builder.GetSize() ) == "[irq] ok= checked=0.000000" );
     auto buffer = envelope( empty );
-    REQUIRE( verifyLogEntry( telem_irq::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_irq::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
 }
 
 } // namespace loggerTest
