@@ -351,12 +351,17 @@ def table_columns(schema: Schema, array_mode: str = "array") -> List[Column]:
                     raise KeyError(f"Unknown value {default[1]} for enum {enum.name}")
                 default = str(enum.values[default[1]])
 
+        # "= null" declares an optional scalar, which reads back as null when absent
+        optional = default == ("enum_default", "null")
+        if optional:
+            default = None
+
         if isinstance(default, tuple):
             raise ValueError(f"Identifier default {default[1]} on non-enum field {f.name}")
 
         # Scalars read back as their default when absent.  Any other field (struct,
         # table, string, vector) reads back as null unless marked (required).
-        has_default = kind == "scalar" and ty != "string"
+        has_default = kind == "scalar" and ty != "string" and not optional
         nullable = f.deprecated or not (has_default or f.required)
 
         if kind == "scalar":
