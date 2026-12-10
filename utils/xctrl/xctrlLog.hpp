@@ -246,7 +246,7 @@ inline int xctrlLog::open( const std::string &logsDir )
     DIR *d   = lfd < 0 ? nullptr : fdopendir( lfd );
     if( d )
     {
-        for( dirent *e; ( e = readdir( d ) ); )
+        for( const dirent *e; ( e = readdir( d ) ); )
         {
             // the names differ only in their timestamps, so the newest sorts last
             std::string n = e->d_name;
@@ -299,17 +299,17 @@ inline void xctrlLog::message( msgLevel level, const std::string &msg, bool cons
     {
         // indexed by msgLevel, in its order: info, note, action, success, warning, error.  The colors are ANSI
         // escapes: blue, green, yellow, red; "" is no color.
-        static const char *colors[] = { "", "", "\033[34m", "\033[32m", "\033[33m", "\033[31m" };
-        static const char *labels[] = { "", "note: ", "", "", "warning: ", "error: " };
-        int                l        = static_cast<int>( level );
+        static const char *const levelColors[] = { "", "", "\033[34m", "\033[32m", "\033[33m", "\033[31m" };
+        static const char *const levelLabels[] = { "", "note: ", "", "", "warning: ", "error: " };
+        int                      l             = static_cast<int>( level );
 
-        bool          color = ( err ? m_colorErr : m_colorOut ) && colors[l][0]; // [0]: this level has a color
+        bool          color = ( err ? m_colorErr : m_colorOut ) && levelColors[l][0]; // [0]: this level has a color
         std::ostream &os    = err ? std::cerr : std::cout;
         if( err )
         {
             std::cout.flush(); // keep the order of stdout and stderr lines
         }
-        os << ( color ? colors[l] : "" ) << labels[l] << msg << ( color ? "\033[0m" : "" ) << std::endl;
+        os << ( color ? levelColors[l] : "" ) << levelLabels[l] << msg << ( color ? "\033[0m" : "" ) << std::endl;
     }
     logEntry( level, msg ); // the log has its own priority, so no label
 }
