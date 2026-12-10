@@ -10,7 +10,10 @@ apps_basic = \
 	magAOXMaths \
 	timeSeriesSimulator \
 	mzmqClient
-pythonapps_basic =
+
+# Apps for python testing
+pythonapps_basic = \
+	magAOXMathsPy
 
 # Apps commmon to all MagAO-X control machines
 apps_common = \
@@ -304,6 +307,7 @@ else
 endif
 
 utils_to_build = \
+	xctrl \
 	logdump \
 	logsurgeon \
 	cursesINDI \
@@ -314,7 +318,6 @@ utils_to_build = \
 scripts_to_install = \
 	query_seeing \
 	sync_cacao \
-	xctrl \
 	netconsole_logger \
 	dmdispbridge \
 	shmimTCPreceive \
