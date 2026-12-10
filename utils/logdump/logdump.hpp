@@ -630,39 +630,30 @@ int logdump::execute()
                                 }
                             }
 
-                            // Newer files are only looked for when following an application's logs, not a single
-                            // file given with -F (then there are no prefixes or sub-directories to search).
+                            // Not for a single file (-F).
                             if( m_file.empty() )
                             {
-                                // Check if a new sub-directory exists now.
-                                size_t old_subdirs_sz = subdirs.size();
+                                // Add files not seen before in the newest sub-directory.
+                                std::vector<std::string> discovered;
                                 if( mx::ioutils::getFileNames( subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ) !=
-                                    mx::error_t::noerror )
-                                {
-                                    std::cerr << "logdump: could not search " << m_dir << "/" << m_prefixes[0]
-                                              << " for new log directories\n";
-                                    fclose( fin );
-                                    return -1;
-                                }
-
-                                if( subdirs.size() > old_subdirs_sz )
-                                {
-                                    // new subdirs(s) detected;
-                                    newFile = true;
-                                    break;
-                                }
-
-                                // Check if a new file exists now.
-                                size_t old_logs_sz = logs.size();
-
-                                if( !subdirs.empty() &&
-                                    listLogFiles<verboseT>( logs, subdirs.back(), m_prefixes[0], m_ext ) !=
+                                        mx::error_t::noerror ||
+                                    subdirs.empty() ||
+                                    listLogFiles<verboseT>( discovered, subdirs.back(), m_prefixes[0], m_ext ) !=
                                         mx::error_t::noerror )
                                 {
-                                    std::cerr << "logdump: could not search " << subdirs.back()
+                                    std::cerr << "logdump: could not search " << m_dir << "/" << m_prefixes[0]
                                               << " for new log files\n";
                                     fclose( fin );
                                     return -1;
+                                }
+
+                                size_t old_logs_sz = logs.size();
+                                for( const auto &path : discovered )
+                                {
+                                    if( std::find( logs.begin(), logs.end(), path ) == logs.end() )
+                                    {
+                                        logs.push_back( path );
+                                    }
                                 }
 
                                 if( logs.size() > old_logs_sz )
@@ -678,12 +669,18 @@ int logdump::execute()
 
                     if( newFile )
                     {
-                        if( rr == readResult::incomplete )
+                        // A newer file means this one is finished: read what remains.
+                        clearerr( fin );
+                        rr = readEntry( entrySize, buff, fin, version );
+                        if( rr != readResult::entry )
                         {
-                            std::cerr << "logdump: " << fname << ": incomplete final entry at byte=" << pos
-                                      << " (a newer file has started)\n";
+                            if( rr == readResult::incomplete )
+                            {
+                                std::cerr << "logdump: " << fname << ": incomplete final entry at byte=" << pos
+                                          << " (a newer file has started)\n";
+                            }
+                            break;
                         }
-                        break;
                     }
                 }
                 else

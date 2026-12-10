@@ -43,12 +43,30 @@ size_t readFile( void  *buffer /**< [out] Read destination. */,
 
     return received;
 }
+
+/// Append the next producer fragment when the reader seeks back to an incomplete record.
+int seekFile( FILE  *file /**< [in] Open local input file. */,
+              off_t  offset /**< [in] Offset to seek to. */,
+              int    whence /**< [in] SEEK_SET, SEEK_CUR or SEEK_END. */ )
+{
+    off_t before = ftello( file );
+    int   rv     = fseeko( file, offset, whence );
+
+    if( rv == 0 && whence == SEEK_SET && offset < before && afterShortRead )
+    {
+        afterShortRead();
+    }
+
+    return rv;
+}
 /// \endcond
 } // namespace logdumpTest
 } // namespace libXWCTest
 
 #define fread libXWCTest::logdumpTest::readFile
+#define fseeko libXWCTest::logdumpTest::seekFile
 #include "../logdump/logdump.hpp"
+#undef fseeko
 #undef fread
 
 #include "../../libMagAOX/logger/tests/logTestFiles.hpp"
@@ -749,7 +767,8 @@ TEST_CASE( "logdump drains completed tails during rotation", "[logdump]" )
     size_t shortReads           = 0;
     afterShortRead              = [&]()
     {
-        REQUIRE( ++shortReads <= 2 );
+        // Up to 4 polls of the old file before moving to the new one.
+        REQUIRE( ++shortReads <= 4 );
 
         if( appended )
         {
