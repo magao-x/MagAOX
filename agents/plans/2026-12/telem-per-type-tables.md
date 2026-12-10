@@ -40,6 +40,7 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
     space-separated `bit_flags` combinations.  Unknown identifiers raise.
   - JSONB columns (structs, tables, and vectors of them) are written with `orjson`, which turns NaN into `null`.
   - Keys in the JSON with no column are dropped (e.g. the derived `average` that `telem_pupilfit` appends).
+  - Optional scalars (`= null`, e.g. in `telem_ups`) become nullable columns with no default.
 - `magaox/db/config.py`: `BaseConfig` gains `schema_folder` (moved from `Setup`), `log_codes_file`,
   `extra_log_codes`, and `log_tables()`, so `setup`, `backfill`, and `ingest` share the table set.
 - `magaox/db/ingest.py`: `batch_telem` and `batch_user_log` are replaced by `batch_log_records`, which groups records
