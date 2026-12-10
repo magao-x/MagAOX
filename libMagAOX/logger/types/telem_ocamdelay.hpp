@@ -34,8 +34,8 @@ struct telem_ocamdelay : public flatbuffer_log
     };
 
     /// Verify an encoded telemetry message before reading it.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] Log envelope. */,
-                        flatlogs::msgLenT     len /**< [in] Encoded payload length. */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] Encoded payload length. */ );
 
     /// Render the measured spans and their nominal expectations for logdump.
     static std::string msgString( void             *buffer /**< [in] Verified FlatBuffer payload. */,
@@ -65,9 +65,9 @@ inline telem_ocamdelay::messageT::messageT( double                        fps,
         CreateTelem_ocamdelay_fb( builder, fps, samples, fraction, &spans, &signedExcess, enabled, latched, dropped ) );
 }
 
-inline bool telem_ocamdelay::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_ocamdelay::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    flatbuffers::Verifier verifier( static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) ), len );
+    flatbuffers::Verifier verifier( static_cast<uint8_t *>( msgBuffer ), len );
     return VerifyTelem_ocamdelay_fbBuffer( verifier );
 }
 

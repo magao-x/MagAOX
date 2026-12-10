@@ -37,8 +37,8 @@ struct telem_fgtrace : public flatbuffer_log
     };
 
     /// Reject malformed shape, unknown identifiers and impossible classification or endpoint ordering.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log entry */,
-                        flatlogs::msgLenT     len /**< [in] serialized message length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized message length */ );
 
     /// Format every available neighbor using absolute monotonic ns and explicit original-clock stamps.
     static std::string msgString( void             *buffer /**< [in] verified serialized message */,
@@ -189,14 +189,14 @@ inline telem_fgtrace::messageT::messageT( const fgTiming::TraceRecord &record,
                                             record.baselineIntervals ) );
 }
 
-inline bool telem_fgtrace::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_fgtrace::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    if( !buffer )
+    if( msgBuffer == nullptr )
     {
         return false;
     }
 
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_fgtrace_fbBuffer( verifier ) )

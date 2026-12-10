@@ -43,8 +43,8 @@ struct telem_pupilfit : public flatbuffer_log
     };
 
     /// Verify both the FlatBuffer and the active-pupil measurement contract.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log record */,
-                        flatlogs::msgLenT     len /**< [in] serialized message length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized message length */ );
 
     /// Format every pupil and its derived across-pupil average.
     static std::string msgString( void             *buffer /**< [in] serialized message */,
@@ -80,9 +80,9 @@ inline telem_pupilfit::messageT::messageT( uint64_t                           fr
         builder, frame, acquired.tv_sec, acquired.tv_nsec, reference, numPupils, valid, results ) );
 }
 
-inline bool telem_pupilfit::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_pupilfit::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
     if( !VerifyTelem_pupilfit_fbBuffer( verifier ) )
         return false;

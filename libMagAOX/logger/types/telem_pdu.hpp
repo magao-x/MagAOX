@@ -36,8 +36,8 @@ struct telem_pdu : public flatbuffer_log
     };
 
     /// Verify a serialized log payload.
-    static bool verify( flatlogs::bufferPtrT &logBuff /**< [in] complete log buffer */,
-                        flatlogs::msgLenT     len /**< [in] payload length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] payload length */ );
 
     /// Format a sample with units and validity for human-readable logs.
     static std::string msgString( void             *msgBuffer /**< [in] serialized payload */,
@@ -64,9 +64,9 @@ inline telem_pdu::messageT::messageT( float frequency, float voltage, float curr
     builder.Finish( CreateTelem_pdu_fb( builder, frequency, voltage, current, valid ) );
 }
 
-inline bool telem_pdu::verify( flatlogs::bufferPtrT &logBuff, flatlogs::msgLenT len )
+inline bool telem_pdu::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    flatbuffers::Verifier verifier( static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( logBuff ) ), len );
+    flatbuffers::Verifier verifier( static_cast<uint8_t *>( msgBuffer ), len );
     return VerifyTelem_pdu_fbBuffer( verifier );
 }
 

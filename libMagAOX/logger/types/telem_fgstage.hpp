@@ -38,8 +38,8 @@ struct telem_fgstage : public flatbuffer_log
     };
 
     /// Validate complete metric-ID sets, population signs, classification bounds and snapshot coverage.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log entry */,
-                        flatlogs::msgLenT     len /**< [in] serialized message length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized message length */ );
 
     /// Format populated segments, bracket ambiguity, serial association and quality in seconds.
     static std::string msgString( void             *buffer /**< [in] serialized message */,
@@ -279,14 +279,14 @@ inline bool telem_fgstage::validMetrics( const flatbuffers::Vector<flatbuffers::
     return true;
 }
 
-inline bool telem_fgstage::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_fgstage::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    if( !buffer )
+    if( msgBuffer == nullptr )
     {
         return false;
     }
 
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_fgstage_fbBuffer( verifier ) )
