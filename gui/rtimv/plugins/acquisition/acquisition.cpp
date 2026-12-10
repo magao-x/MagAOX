@@ -102,14 +102,14 @@ int acquisition::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurato
 
     if( m_deviceName == "" )
     {
-        pluginLogInfo( "not configured" );
+        pluginLogVerbose( "not configured" );
 
         m_enableable = false;
         disableOverlay();
         return 1; // Tell rtimv to unload me since not configured.
     }
 
-    pluginLogInfo( std::format( "enabling for {}", m_deviceName ) );
+    pluginLogVerbose( std::format( "enabling for {}", m_deviceName ) );
 
     config.configUnused( m_cameraName, mx::app::iniFile::makeKey( "acquisition", "camera" ) );
     config.configUnused( m_circRad, mx::app::iniFile::makeKey( "acquisition", "radius" ) );
@@ -143,7 +143,7 @@ int acquisition::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurato
              m_roa.m_mainWindowObject,
              SLOT( addStretchCircle( StretchCircle * ) ) );
 
-    {
+    { //mutex scope
         std::lock_guard<std::mutex> guard( m_starCircleMutex );
 
         m_starCircles.resize( c_maxTrackedStars, nullptr );

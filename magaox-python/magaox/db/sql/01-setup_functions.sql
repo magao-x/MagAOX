@@ -8,12 +8,12 @@ STABLE
 AS $$
 WITH obs AS (
   SELECT t.ts,
-         (t.msg ->> 'observing')::boolean AS observing,
-         t.msg ->> 'email'               AS email,
-         t.msg ->> 'obsName'             AS obsname
-  FROM telem t
+         t.observing,
+         t.email,
+         t."obsName" AS obsname
+  FROM telem_observer t
   WHERE t.device = 'observers'
-    AND t.msg ->> 'obsName' <> ''
+    AND t."obsName" <> ''
     -- pushdown happens here:
     AND t.ts BETWEEN p_start AND p_end
 ),

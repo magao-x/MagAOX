@@ -7,9 +7,11 @@
 #ifndef logdump_hpp
 #define logdump_hpp
 
+#include <algorithm>
 #include <iostream>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 
 #include <mx/mxError.hpp>
 #include <mx/ioutils/fileUtils.hpp>
@@ -40,31 +42,30 @@ using namespace flatlogs;
  */
 class logdump : public mx::app::application
 {
-    typedef mx::verbose::vvv verboseT;
+    typedef mx::verbose::vvv verboseT; ///< File-discovery error reporting policy.
 
   protected:
-    std::string m_dir;
-    std::string m_ext;
-    std::string m_file;
+    std::string m_dir;  ///< Root directory searched for application logs.
+    std::string m_ext;  ///< Selected log filename extension.
+    std::string m_file; ///< Explicit input file, or empty for application discovery.
 
-    bool m_time{ false };
-    bool m_jsonMode{ false };
+    bool m_time{ false };     ///< Report complete-record time spans instead of messages.
+    bool m_jsonMode{ false }; ///< Emit one JSON document per complete selected record.
 
-    unsigned long m_pauseTime{ 250 }; /// When following, pause time to check for new data. msec. Default is 250 msec.
-    int           m_fileCheckInterval{
-        20 }; /// When following, number of loops to wait before checking for a new file.  Default is 4.
+    unsigned long m_pauseTime{ 250 };        ///< Milliseconds between attempts to read appended data.
+    int           m_fileCheckInterval{ 20 }; ///< Read pauses between rotation checks.
 
-    std::vector<std::string> m_prefixes;
+    std::vector<std::string> m_prefixes; ///< Application prefixes used during file discovery.
 
-    size_t m_nfiles{ 0 }; /// Number of files to dump.  Default is 0, unless following then the default is 1.
+    size_t m_nfiles{ 0 }; ///< Number of newest files to read; zero selects all discovered files.
 
-    bool m_follow{ false };
+    bool m_follow{ false }; ///< Wait for appended records and newly discovered log files.
 
     bool m_keepGoing{ false }; ///< If true, carry on past damaged entries and report each one.
 
-    logPrioT m_level{ logPrio::LOG_DEFAULT };
+    logPrioT m_level{ logPrio::LOG_DEFAULT }; ///< Maximum selected on-disk priority value.
 
-    std::vector<eventCodeT> m_codes;
+    std::vector<eventCodeT> m_codes; ///< Selected event codes; empty selects every code.
 
     /// Print one entry as standard text.
     void printLogBuff( const parsedEntry &entry /**< [in] the decoded entry to print */ );
@@ -123,13 +124,21 @@ class logdump : public mx::app::application
                                  logVersionT version           ///< [in] the file's version
     );
 
+    /// Register command-line configuration options.
     virtual void setupConfig();
 
+    /// Apply command-line options and log-directory defaults.
     virtual void loadConfig();
 
+    /// Read complete selected records, waiting for unfinished appends in follow mode.
     virtual int execute();
 
-    virtual int gettimes( std::vector<std::string> &logs );
+    /// Report the first and last complete record timestamps for each selected file.
+    /** Files with no complete record are skipped.
+     *
+     * \returns 0 on success, -1 if a file can't be opened or read.
+     */
+    virtual int gettimes( std::vector<std::string> &logs /**< [in] Chronologically ordered input files. */ );
 };
 
 void logdump::setupConfig()
@@ -292,17 +301,25 @@ void logdump::loadConfig()
     }
 
     if( config.isSet( "time" ) )
+    {
         m_time = true;
+    }
     if( config.isSet( "json" ) )
+    {
         m_jsonMode = true;
+    }
 
     config( m_follow, "follow" );
 
     if( config.isSet( "keepGoing" ) )
+    {
         m_keepGoing = true;
+    }
 
     if( m_follow )
+    {
         m_nfiles = 1; // default to 1 if follow is set.
+    }
     config( m_nfiles, "nfiles" );
 
     tmpstr = "";
@@ -468,7 +485,9 @@ int logdump::execute()
 {
 
     if( m_file == "" && m_prefixes.size() != 1 )
+    {
         return -1; // error message will have been printed in loadConfig.
+    }
 
     if( m_keepGoing && m_follow )
     {
@@ -484,7 +503,7 @@ int logdump::execute()
         {
 
             std::string devName, YYYY, MM, DD, hh, mm, ss, nn;
-            mx_error_check_rv(MagAOX::file::parseFilePath( devName, YYYY, MM, DD, hh, mm, ss, nn, m_file ),-1);
+            mx_error_check_rv( MagAOX::file::parseFilePath( devName, YYYY, MM, DD, hh, mm, ss, nn, m_file ), -1 );
 
             m_file = m_dir + '/' + devName + '/' + YYYY + '_' + MM + '_' + DD + '/' + m_file;
         }
@@ -518,7 +537,9 @@ int logdump::execute()
     }
 
     if( m_nfiles > logs.size() )
+    {
         m_nfiles = logs.size();
+    }
 
     if( m_time )
     {
@@ -604,31 +625,52 @@ int logdump::execute()
                                 {
                                     std::cerr << "Log " << fname << " failed verification at byte=" << pos
                                               << " (reason: structure). File possibly corrupt.  Exiting." << std::endl;
+                                    fclose( fin );
                                     return -1;
                                 }
                             }
 
-                            // Check if a new sub-directory exists now.
-                            size_t old_subdirs_sz = subdirs.size();
-                            mx_error_check_rv(mx::ioutils::getFileNames( subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ),-1);
-                            if( subdirs.size() > old_subdirs_sz )
+                            // Newer files are only looked for when following an application's logs, not a single
+                            // file given with -F (then there are no prefixes or sub-directories to search).
+                            if( m_file.empty() )
                             {
-                                // new subdirs(s) detected;
-                                newFile = true;
-                                break;
-                            }
+                                // Check if a new sub-directory exists now.
+                                size_t old_subdirs_sz = subdirs.size();
+                                if( mx::ioutils::getFileNames( subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ) !=
+                                    mx::error_t::noerror )
+                                {
+                                    std::cerr << "logdump: could not search " << m_dir << "/" << m_prefixes[0]
+                                              << " for new log directories\n";
+                                    fclose( fin );
+                                    return -1;
+                                }
 
-                            // Check if a new file exists now.
-                            size_t old_logs_sz = logs.size();
+                                if( subdirs.size() > old_subdirs_sz )
+                                {
+                                    // new subdirs(s) detected;
+                                    newFile = true;
+                                    break;
+                                }
 
-                            mx_error_check_rv( listLogFiles<verboseT>( logs, subdirs.back(), m_prefixes[0], m_ext ),
-                                               -1 );
+                                // Check if a new file exists now.
+                                size_t old_logs_sz = logs.size();
 
-                            if( logs.size() > old_logs_sz )
-                            {
-                                // new file(s) detected;
-                                newFile = true;
-                                break;
+                                if( !subdirs.empty() &&
+                                    listLogFiles<verboseT>( logs, subdirs.back(), m_prefixes[0], m_ext ) !=
+                                        mx::error_t::noerror )
+                                {
+                                    std::cerr << "logdump: could not search " << subdirs.back()
+                                              << " for new log files\n";
+                                    fclose( fin );
+                                    return -1;
+                                }
+
+                                if( logs.size() > old_logs_sz )
+                                {
+                                    // new file(s) detected;
+                                    newFile = true;
+                                    break;
+                                }
                             }
                             check = 0;
                         }
@@ -662,6 +704,7 @@ int logdump::execute()
                         {
                             std::cerr << "Log " << fname << " failed verification at byte=" << pos
                                       << " (reason: structure). File possibly corrupt.  Exiting." << std::endl;
+                            fclose( fin );
                             return -1;
                         }
 
@@ -735,6 +778,7 @@ int logdump::execute()
                     }
                     std::cerr << " at byte=" << pos << " (reason: " << reason << "). File possibly corrupt.  Exiting."
                               << std::endl;
+                    fclose( fin );
                     return -1;
                 }
 
@@ -824,10 +868,14 @@ inline void logdump::printLogBuff( const parsedEntry &entry )
         if( git_state::repoName( entryMessage( entry ) ) == "MagAOX" )
         {
             for( int i = 0; i < 80; ++i )
+            {
                 std::cout << '-';
+            }
             std::cout << "\n\t\t\t\t SOFTWARE RESTART\n";
             for( int i = 0; i < 80; ++i )
+            {
                 std::cout << '-';
+            }
             std::cout << '\n';
         }
     }
@@ -890,101 +938,87 @@ int logdump::gettimes( std::vector<std::string> &logs )
 {
     for( size_t i = logs.size() - m_nfiles; i < logs.size(); ++i )
     {
-        std::string fname = logs[i];
-        FILE       *fin;
+        const std::string &fname = logs[i];
 
         // Files are read by the version indicated by their extension.
         logVersionT version = logVersionForFile( fname );
         size_t      minHead = entryMinHeadSize( version );
 
-        std::vector<char> head( logHeaderV2::maxHeadSize );
+        FILE *fin = fopen( fname.c_str(), "rb" );
 
-        fin = fopen( fname.c_str(), "rb" );
-
-        if( !fin )
+        if( fin == nullptr )
         {
             std::cerr << "logdump: could not open " << fname << "\n";
             return -1;
         }
 
-        //--> get size here!!
-        // off_t finSize = mx::ioutils::fileSize( fileno(fin) );
+        std::vector<char> head( logHeaderV2::maxHeadSize ); // big enough for a header of either version
+        const off_t       finSize = mx::ioutils::fileSize( fileno( fin ) );
+        timespecX         first, last;
+        uint32_t          nRecords  = 0;
+        bool              readError = false;
 
-        off_t totNrd = 0;
-
-        // size_t buffSz = 0;
-
-        // Read the rest of the header after the first minHead bytes, and return the size of what follows.
-        auto finishHeader = [&]() -> size_t
+        // Only complete entries count: stop at a header or message that the end of the file cuts short.
+        while( fread( head.data(), sizeof( char ), minHead, fin ) == minHead )
         {
             size_t hSz = entryHeaderSize( head.data(), version );
-            if( hSz > minHead )
-            {
-                size_t nrdh = fread( head.data() + minHead, sizeof( char ), hSz - minHead, fin );
-                static_cast<void>( nrdh );
-            }
-            return entryTotalSize( head.data(), version ) - hSz;
-        };
 
-        auto headerTime = [&]() -> timespecX
-        {
-            return ( version == logVersion2 ) ? logHeaderV2::timespec( head.data() )
+            if( hSz > minHead && fread( head.data() + minHead, sizeof( char ), hSz - minHead, fin ) != hSz - minHead )
+            {
+                break;
+            }
+
+            // The rest of the entry: the message, and the checksum for v2.
+            size_t rest     = entryTotalSize( head.data(), version ) - hSz;
+            off_t  position = ftello( fin );
+
+            if( position < 0 )
+            {
+                readError = true;
+                break;
+            }
+
+            if( position > finSize || rest > static_cast<uint64_t>( finSize - position ) )
+            {
+                break;
+            }
+
+            if( fseeko( fin, static_cast<off_t>( rest ), SEEK_CUR ) != 0 )
+            {
+                readError = true;
+                break;
+            }
+
+            last = ( version == logVersion2 ) ? logHeaderV2::timespec( head.data() )
                                               : logHeaderV1::timespec( head.data() );
-        };
 
-        // Read first header
-
-        int nrd;
-
-        ///\todo check for errors on all reads . . .
-
-        // Read next header
-        nrd = fread( head.data(), sizeof( char ), minHead, fin );
-        if( nrd == 0 )
-        {
-            std::cerr << "got no header\n";
-            return 0;
-        }
-
-        size_t    rest = finishHeader();
-        timespecX ts0  = headerTime();
-
-        uint32_t nRecords = 1;
-        fseek( fin, rest, SEEK_CUR );
-
-        timespecX ts;
-
-        while( !feof( fin ) ) //<--This should be an exit condition controlled by loop logic, not feof.
-        {
-            int nrd;
-
-            // Read next header
-            nrd = fread( head.data(), sizeof( char ), minHead, fin );
-            if( nrd == 0 )
+            if( nRecords == 0 )
             {
-                break;
+                first = last;
             }
-            nRecords += 1;
 
-            // We got here without any data, probably means time to get a new file.
-            if( nrd == 0 )
-                break;
-
-            totNrd += nrd;
-
-            rest = finishHeader();
-            ts   = headerTime();
-
-            fseek( fin, rest, SEEK_CUR );
+            ++nRecords;
         }
 
+        readError = readError || ferror( fin );
         fclose( fin );
 
-        double t0 = ts0.time_s + ts0.time_ns / 1e9;
-        double t  = ts.time_s + ts.time_ns / 1e9;
+        if( readError )
+        {
+            std::cerr << "logdump: error reading " << fname << "\n";
+            return -1;
+        }
 
-        std::cout << fname << " " << ts0.ISO8601DateTimeStrX() << "Z " << ts.ISO8601DateTimeStrX() << "Z " << t - t0
-                  << " " << nRecords << std::endl;
+        if( nRecords == 0 )
+        {
+            continue;
+        }
+
+        double duration = static_cast<double>( last.time_s ) - first.time_s +
+                          ( static_cast<double>( last.time_ns ) - first.time_ns ) / 1e9;
+
+        std::cout << fname << " " << first.ISO8601DateTimeStrX() << "Z " << last.ISO8601DateTimeStrX() << "Z "
+                  << duration << " " << nRecords << std::endl;
     }
 
     return 0;

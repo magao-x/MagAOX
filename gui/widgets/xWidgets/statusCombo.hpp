@@ -8,16 +8,23 @@
 #include "ui_statusCombo.h"
 
 #include "xWidget.hpp"
+#include "../stage/stagePowerState.hpp"
 #include "../../lib/multiIndiSubscriber.hpp"
 
 namespace xqt
 {
 
 /// Combo-box status widget that can fall back to FSM text.
+/** A named value deletion clears choices and staged edits while retaining the
+ * device FSM. Whole-device/FSM loss resets all observations; later properties
+ * recover the summary through their ordinary callbacks.
+ */
 class statusCombo : public xWidget
 {
     Q_OBJECT
 
+  protected:
+    /// Editing state used to preserve staged selections until submission or cancellation.
     enum editchanges
     {
         NOTEDITING,
@@ -25,19 +32,21 @@ class statusCombo : public xWidget
         STOPPED
     };
 
-  protected:
     /// Optional detailed control widget opened from this summary row.
     xWidget *m_ctrlWidget{ nullptr };
 
     /// INDI device name providing this status.
     std::string m_device;
+
     /// INDI property name used for the selectable value.
     std::string m_property;
+
     /// Optional INDI element name for direct-value properties.
     std::string m_element;
 
     /// Label shown to the left of the status field.
     std::string m_label;
+
     /// Units suffix shown in the label when provided.
     std::string m_units;
 
@@ -49,19 +58,25 @@ class statusCombo : public xWidget
 
     /// Latest FSM state received for the device.
     std::string m_fsmState;
+
     /// Latest selected value text received for the device.
     std::string m_value;
+
     /// Whether the device is explicitly reporting a parked state.
     bool m_parked{ false };
+
     /// Whether the value should be shown instead of the FSM state.
     bool m_showVal{ true };
 
     /// Tracks edit state for the combo box.
     int m_statusEditing{ STOPPED };
+
     /// Whether a sent selection is still waiting for the live state to confirm it.
     bool m_statusCommandPending{ false };
+
     /// Last selection sent while waiting for the live property to confirm it.
     std::string m_statusRequested;
+
     /// Timer that clears staged combo-box edits after inactivity.
     QTimer *m_statusEditTimer{ nullptr };
 
@@ -107,14 +122,17 @@ class statusCombo : public xWidget
     /// Reset the widget for a disconnected INDI connection.
     virtual void onDisconnect();
 
-    /// Handle a newly defined property using the same path as updates.
-    virtual void handleDefProperty( const pcf::IndiProperty &ipRecv /**< [in] the property which has changed*/ );
+    /// Replace observed capabilities or state before applying a property definition.
+    virtual void
+    handleDefProperty( const pcf::IndiProperty &ipRecv /**< [in] Received property definition or update.*/ );
 
     /// Handle deletion of an INDI property used by this widget.
-    virtual void handleDelProperty( const pcf::IndiProperty &ipRecv /**< [in] the property which has been deleted*/ );
+    virtual void handleDelProperty(
+        const pcf::IndiProperty &ipRecv /**< [in] Deleted property; an empty name means the whole device.*/ );
 
     /// Handle updates to the device FSM, parked state, or value property.
-    virtual void handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] the property which has changed*/ );
+    virtual void
+    handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] Received property definition or update.*/ );
 
   public:
     /// Hide the control widget when this summary row becomes disabled.
@@ -129,7 +147,7 @@ class statusCombo : public xWidget
     void on_status_activated( int index /**< [in] combo-box index selected by the user */ );
 
     /// Send the selected value back to INDI.
-    void on_buttonGo_pressed();
+    virtual void on_buttonGo_pressed();
 
     /// Show the detailed control widget, if present.
     void on_buttonCtrl_pressed();
@@ -148,11 +166,13 @@ class statusCombo : public xWidget
     /// Decide whether the widget should show the value instead of FSM text.
     bool shouldShowValue() const;
 
+    /// Decide whether the dropdown and its Go button accept input.
+    virtual bool selectionEnabled() const;
+
     /// Update styling that reflects whether the combo box is in edit mode.
     virtual void paintEvent( QPaintEvent *e /**< [in] Qt paint event being processed */ );
 
-    /// Generated Qt UI backing this summary widget.
-    Ui::statusCombo ui;
+    Ui::statusCombo ui; ///< Generated UI facade for the summary selector.
 };
 
 statusCombo::statusCombo( QWidget *Parent, Qt::WindowFlags f ) : xWidget( Parent, f )
@@ -250,7 +270,12 @@ QString statusCombo::formatValue()
 
 bool statusCombo::shouldShowValue() const
 {
-    return ( m_fsmState == "READY" || m_fsmState == "OPERATING" || ( m_fsmState == "POWEROFF" && m_parked ) );
+    return m_fsmState == "READY" || m_fsmState == "OPERATING" || ( m_parked && stageParkedPositionState( m_fsmState ) );
+}
+
+bool statusCombo::selectionEnabled() const
+{
+    return ( m_property != "presetName" && m_property != "filterName" ) || !stageParkedPositionState( m_fsmState );
 }
 
 void statusCombo::subscribe()
@@ -302,17 +327,25 @@ void statusCombo::onDisconnect()
     ui.status->clear();
     ui.status->setPlaceholderText( "" );
     ui.status->setCurrentIndex( -1 );
+    statusCombo::updateGUI();
 }
 
 void statusCombo::handleDefProperty( const pcf::IndiProperty &ipRecv )
 {
-    return handleSetProperty( ipRecv );
+    if( ipRecv.getDevice() == m_device && ipRecv.getName() == "parked" )
+    {
+        m_parked = false;
+    }
+
+    handleSetProperty( ipRecv );
 }
 
 void statusCombo::handleDelProperty( const pcf::IndiProperty &ipRecv )
 {
     if( ipRecv.getDevice() != m_device )
+    {
         return;
+    }
 
     if( ipRecv.getName() == "parked" )
     {
@@ -333,59 +366,46 @@ void statusCombo::handleDelProperty( const pcf::IndiProperty &ipRecv )
         return;
     }
 
-    if( ipRecv.getName() == "fsm" || ipRecv.getName() == m_property )
+    if( ipRecv.getName().empty() || ipRecv.getName() == "fsm" )
     {
         onDisconnect();
+    }
+    else if( ipRecv.getName() == m_property )
+    {
+        m_value.clear();
+        m_statusEditing        = STOPPED;
+        m_statusCommandPending = false;
+        m_statusRequested.clear();
+        m_statusEditTimer->stop();
+        ui.status->clear();
+        m_showVal    = shouldShowValue();
+        m_valChanged = true;
+        emit doUpdateGUI();
     }
 }
 
 void statusCombo::handleSetProperty( const pcf::IndiProperty &ipRecv )
 {
     if( ipRecv.getDevice() != m_device )
+    {
         return;
+    }
 
     if( ipRecv.getName() == "fsm" )
     {
         if( ipRecv.find( "state" ) )
         {
-            std::string fsmState = ipRecv["state"].get();
-            bool        showVal  = false;
-
-            if( fsmState != m_fsmState )
-            {
-                m_valChanged = true;
-            }
-
-            m_fsmState = fsmState;
-            showVal    = shouldShowValue();
-
-            if( showVal != m_showVal )
-            {
-                m_valChanged = true;
-                m_showVal    = showVal;
-            }
+            const std::string state = ipRecv["state"].get();
+            m_valChanged            = m_valChanged || state != m_fsmState;
+            m_fsmState              = state;
         }
     }
     else if( ipRecv.getName() == "parked" )
     {
-        if( ipRecv.find( "current" ) )
+        if( ipRecv.find( "current" ) || ipRecv.getType() != pcf::IndiProperty::Number )
         {
-            bool parked  = ( ipRecv["current"].get<int>() != 0 );
-            bool showVal = false;
-
-            if( parked != m_parked )
-            {
-                m_valChanged = true;
-            }
-
-            m_parked = parked;
-            showVal  = shouldShowValue();
-
-            if( showVal != m_showVal )
-            {
-                m_valChanged = true;
-                m_showVal    = showVal;
-            }
+            m_parked = ipRecv.getType() == pcf::IndiProperty::Number &&
+                       QString::fromStdString( ipRecv["current"].get() ).toDouble() == 1;
         }
     }
     else if( ipRecv.getName() == m_property )
@@ -412,6 +432,7 @@ void statusCombo::handleSetProperty( const pcf::IndiProperty &ipRecv )
                     if( name != "" && name != "none" )
                     {
                         ui.status->addItem( name );
+                        m_valChanged = true;
                     }
                 }
 
@@ -443,6 +464,9 @@ void statusCombo::handleSetProperty( const pcf::IndiProperty &ipRecv )
         }
     }
 
+    const bool showVal = shouldShowValue();
+    m_valChanged       = m_valChanged || showVal != m_showVal;
+    m_showVal          = showVal;
     emit doUpdateGUI();
 }
 
@@ -461,39 +485,45 @@ void statusCombo::changeEvent( QEvent *e )
 
 void statusCombo::updateGUI()
 {
+    const bool selectable = selectionEnabled();
+    ui.status->setEnabled( selectable );
+    ui.buttonGo->setEnabled( selectable );
+
+    if( !selectable )
+    {
+        ui.status->hidePopup();
+
+        if( m_statusEditing == STARTED || m_statusCommandPending || ui.status->currentIndex() >= 0 )
+        {
+            m_statusEditing        = STOPPED;
+            m_statusCommandPending = false;
+            m_statusRequested.clear();
+            m_statusEditTimer->stop();
+            m_valChanged = true;
+        }
+    }
+
     if( m_statusEditing == STARTED || m_statusCommandPending )
     {
         return;
     }
 
-    if( isEnabled() )
+    if( m_valChanged )
     {
-        if( m_showVal )
-        {
-            if( m_valChanged )
-            {
-                QString value = formatValue();
-                ui.status->setPlaceholderText( value );
-                ui.status->setCurrentIndex( -1 );
-                m_valChanged = false;
-            }
-        }
-        else
-        {
-            if( m_valChanged )
-            {
-                ui.status->setPlaceholderText( m_fsmState.c_str() );
-                ui.status->setCurrentIndex( -1 );
-                m_valChanged = false;
-            }
-        }
+        ui.status->setPlaceholderText( m_showVal ? formatValue() : QString::fromStdString( m_fsmState ) );
+        ui.status->setCurrentIndex( -1 );
+        m_valChanged = false;
     }
-
-} // updateGUI()
+}
 
 void statusCombo::on_status_activated( int index )
 {
     static_cast<void>( index );
+
+    if( !isEnabled() || !selectionEnabled() )
+    {
+        return;
+    }
 
     m_statusEditing        = STARTED;
     m_statusCommandPending = false;
@@ -504,6 +534,11 @@ void statusCombo::on_status_activated( int index )
 
 void statusCombo::on_buttonGo_pressed()
 {
+    if( !isEnabled() || !selectionEnabled() )
+    {
+        return;
+    }
+
     std::string selection = ui.status->currentText().toStdString();
 
     if( selection == "" )
@@ -567,7 +602,7 @@ void statusCombo::on_buttonGo_pressed()
 
 void statusCombo::on_buttonCtrl_pressed()
 {
-    if( m_ctrlWidget )
+    if( isEnabled() && m_ctrlWidget )
     {
         m_ctrlWidget->show();
     }
