@@ -23,6 +23,7 @@ from ._base import BaseDbCommand
 
 from magaox.constants import DEFAULT_PREFIX, DEFAULT_DATA_DIRS
 from magaox.db import ingest
+from magaox.db.log_tables import warn_table_mismatch
 from magaox.db.records import Telem, FileIngestTime
 from magaox.utils import parse_iso_datetime_as_utc, utcnow, xfilename_to_utc_timestamp
 
@@ -169,6 +170,9 @@ class Backfill(BaseDbCommand):
         max_pending = 4 * self.parallel_jobs
         for conn_name in self.databases:
             conn = self.databases[conn_name].connect()
+            with conn.transaction():
+                warn_table_mismatch(conn.cursor(), self._log_tables, self.log_codes_file)
+
             n_scanned = n_submitted = 0
             pending = {}
             pbar = tqdm(total=0, unit="file", desc="ingested")
