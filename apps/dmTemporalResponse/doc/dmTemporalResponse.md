@@ -96,8 +96,9 @@ correcting.
   - Its `atime` is the `CLOCK_ISIO` time of the woofer write, as t2wOffloader stamps it.
   - counterOffload places its ramp from when it receives Δ, so the delay between the woofer write and the post shifts
     the counter directly.
-  - `counter.postDelayUs` < 0 (the default) measures t2wOffloader's own gap at run start, as `writetime − atime` of
-    its last post still in the stream.
+  - `counter.postDelayUs` (default 10 µs, must be ≥ 0) stands in for t2wOffloader's own woofer-write-to-post gap, which
+    was 5–17 µs on the bench. It is configured, not measured: the stream's last frame is the app's own previous post,
+    so measuring it made the delay creep up by about 3 µs per run.
   - The value used is recorded as `POSTDLY`, and the achieved delay per cube as `POSTMEAN`/`POSTSTD`.
 - **Zeroing.** After each trial that posted Δ the app requests `counterOffload.zero`, which clears counterOffload
   exactly whatever its leak or clipping.  `poke.settle` must cover the INDI round trip; 0.05 s is ample.
@@ -118,7 +119,7 @@ correcting.
   - counterOffload's `enable` is reported on;
   - holoop's `loop_state` is reported off, or on with `loop_gain` 0 and `loop_multcoeff` 1;
   - `counter.stream` is a float image with one plane (2-D, or 3-D with one slice as t2wOffloader creates it) the size of the tweeter plane;
-  - the post delay is known.
+  - `counter.postDelayUs` is ≥ 0.
 
   counterOffload's `rampStartUs`, `rampDurationUs`, `gain` and `leak` are recorded in the headers. If any changes
   during the run, `COCHG = 1` is recorded.
@@ -178,7 +179,7 @@ correcting.
 | `t2w.tweeterModesFile` | string | | t2wOffloader's tweeter mode cube (`tModesOrtho.fits`) |
 | `counter.case` | string | `woofer` | `woofer`, `counter`, or `both` |
 | `counter.stream` | string | `aol0_tweeterOffload` | stream written with Δ |
-| `counter.postDelayUs` | float | -1 | woofer write to Δ post [us]; < 0 measures t2wOffloader's gap |
+| `counter.postDelayUs` | float | 10 | woofer write to Δ post [us], standing in for t2wOffloader's gap; must be ≥ 0 |
 | `counter.device` | string | `counterOffload` | counterOffload INDI device |
 | `counter.offloadDevice` | string | `t2wOffloader` | t2wOffloader INDI device |
 | `output.baseDir` | string | `/home/xsup/dm_response` | root of the output tree |
