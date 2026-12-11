@@ -22,17 +22,25 @@ INGEST_IDENTIFY_FILES_BATCH_SIZE = 500
 TELEM_BATCH_SIZE = 5_000
 FILE_ORIGINS_BATCH_SIZE = 5_000
 
-def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], records: list[Telem | UserLog]):
-    '''Insert records into the table for their event code, skipping event codes without one'''
+def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], records: list[Telem | UserLog]) -> set[str]:
+    '''Insert records into the table for their event code, skipping event codes without one
+
+    Returns the skipped ``telem_*`` event codes, which should have had a table
+    '''
     by_ec = defaultdict(list)
     for rec in records:
         by_ec[rec.ec].append(rec)
 
+    skipped_telem = set()
     cur = conn.cursor()
     for ec, ec_records in by_ec.items():
         if ec not in tables:
             # telemetry should always have a table, other logs are only stored when configured
-            log.log(logging.WARNING if ec.startswith('telem_') else logging.DEBUG,
+            is_telem = ec.startswith('telem_')
+            if is_telem:
+                skipped_telem.add(ec)
+
+            log.log(logging.WARNING if is_telem else logging.DEBUG,
                     f"Skipping {len(ec_records)} {ec} record{'s' if len(ec_records) != 1 else ''} with no table")
             continue
 
@@ -40,6 +48,8 @@ def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], rec
         for record_batch in itertools.batched(ec_records, TELEM_BATCH_SIZE):
             with conn.transaction():
                 cur.executemany(table.insert_sql(), [table.row(rec) for rec in record_batch])
+
+    return skipped_telem
 
 def batch_file_origins(conn: psycopg.Connection, records: list[FileOrigin]):
     cur = conn.cursor()

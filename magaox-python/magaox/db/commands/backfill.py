@@ -109,7 +109,12 @@ class Backfill(BaseDbCommand):
             with conn.transaction():
                 cur = conn.cursor()
                 # n.b. there's a nested transaction here
-                ingest.batch_log_records(conn, self._log_tables, records)
+                skipped = ingest.batch_log_records(conn, self._log_tables, records)
+                if skipped:
+                    # leave the file for a later backfill, once setup has created the missing tables
+                    log.warning(f"Not marking {path} ingested, since it has {', '.join(sorted(skipped))} records with no table")
+                    continue
+
                 ingest.record_file_ingest_time(cur, FileIngestTime(
                     ts=xfilename_to_utc_timestamp(fname),
                     device=name,
