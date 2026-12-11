@@ -19,8 +19,8 @@ DateTimeOrStr = Union[datetime.datetime,datetime.date,str]
 def fetch(device: str, key: Optional[str] = None, ec: Optional[str]=None, start: Optional[DateTimeOrStr]=None, end: Optional[DateTimeOrStr]=None, conn: Optional[psycopg.Connection]=None, limit: Optional[int]=None):
     '''Fetch rows of event code ``ec`` for ``device``, optionally only the column ``key``
 
-    Each event code has its own table, with nested message fields flattened into
-    columns named like ``parent__child``.
+    Each event code has its own table with a column per message field, where struct
+    and table fields are JSONB.
     '''
     if ec is None:
         raise ValueError("ec is required since each event code is stored in its own table")

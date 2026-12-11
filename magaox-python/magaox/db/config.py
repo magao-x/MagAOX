@@ -45,6 +45,7 @@ class DbConfig:
             conn = psycopg.connect(
                 dbname=self.database,
                 host=self.host,
+                port=self.port,
                 user=self.user,
                 password=password,
                 row_factory=psycopg.rows.dict_row,

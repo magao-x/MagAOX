@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 import datetime
 from datetime import timezone
 import logging
@@ -10,7 +10,6 @@ import itertools
 
 import psycopg
 from psycopg import sql
-from tqdm import tqdm
 
 from .log_tables import LogTable
 from .records import Telem, FileOrigin, FileReplica, FileIngestTime, UserLog
@@ -18,21 +17,29 @@ from ..utils import creation_time_from_filename, parse_iso_datetime_as_utc
 
 log = logging.getLogger(__name__)
 
-INGEST_IDENTIFY_FILES_BATCH_SIZE = 500
+INGEST_IDENTIFY_FILES_BATCH_SIZE = 5_000
 TELEM_BATCH_SIZE = 5_000
 FILE_ORIGINS_BATCH_SIZE = 5_000
 
-def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], records: list[Telem | UserLog]):
-    '''Insert records into the table for their event code, skipping event codes without one'''
+def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], records: list[Telem | UserLog]) -> set[str]:
+    '''Insert records into the table for their event code, skipping event codes without one
+
+    Returns the skipped ``telem_*`` event codes, which should have had a table
+    '''
     by_ec = defaultdict(list)
     for rec in records:
         by_ec[rec.ec].append(rec)
 
+    skipped_telem = set()
     cur = conn.cursor()
     for ec, ec_records in by_ec.items():
         if ec not in tables:
             # telemetry should always have a table, other logs are only stored when configured
-            log.log(logging.WARNING if ec.startswith('telem_') else logging.DEBUG,
+            is_telem = ec.startswith('telem_')
+            if is_telem:
+                skipped_telem.add(ec)
+
+            log.log(logging.WARNING if is_telem else logging.DEBUG,
                     f"Skipping {len(ec_records)} {ec} record{'s' if len(ec_records) != 1 else ''} with no table")
             continue
 
@@ -40,6 +47,8 @@ def batch_log_records(conn: psycopg.Connection, tables: dict[str, LogTable], rec
         for record_batch in itertools.batched(ec_records, TELEM_BATCH_SIZE):
             with conn.transaction():
                 cur.executemany(table.insert_sql(), [table.row(rec) for rec in record_batch])
+
+    return skipped_telem
 
 def batch_file_origins(conn: psycopg.Connection, records: list[FileOrigin]):
     cur = conn.cursor()
@@ -89,13 +98,19 @@ def identify_new_files(conn: psycopg.Connection, this_host: str, paths: Iterable
 
 #add non-ingested-userlogs?
 
-def identify_non_ingested_telem(cur: psycopg.Cursor, host: str) -> list[str]:
+def identify_non_ingested_telem(cur: psycopg.Cursor, host: str, paths: Iterable[str] | None = None) -> list[str]:
     '''Use ``file_origins`` table to find ``.bintel`` file paths on the host
-    ``host`` which need to be ingested'''
+    ``host`` which need to be ingested, limited to ``paths`` if given'''
     # select file origins matching given hostname without ingest records
     # with extensions like '%.bintel'
+    params = [host]
+    path_filter = ""
+    if paths is not None:
+        path_filter = "AND fi.origin_path = ANY(%s)"
+        params.append(list(paths))
+
     fns = []
-    cur.execute('''
+    cur.execute(f'''
 SELECT fi.origin_path as origin_path
 FROM file_origins fi
 LEFT JOIN file_ingest_times fit ON
@@ -113,53 +128,50 @@ WHERE
     AND
     fi.origin_host = %s AND
     fi.origin_path LIKE '%%.bintel'
+    {path_filter}
 ;
-''', (host,))
+''', params)
     for row in cur:
         fns.append(row['origin_path'])
     return fns
 
-def update_file_inventory(conn: psycopg.Connection, host: str, data_dirs: list[pathlib.Path],
-                          ignored_file_patterns: list[str], ignored_directory_patterns: list[str]):
-    """Update the file_origins table for a database pointed to by `cur` with untracked local files (if any)"""
+def iter_file_inventory(conn: psycopg.Connection, host: str, data_dirs: list[pathlib.Path],
+                        ignored_file_patterns: list[str], ignored_directory_patterns: list[str],
+                        batch_size: int = INGEST_IDENTIFY_FILES_BATCH_SIZE) -> Iterator[list[str]]:
+    """Add untracked local files (if any) to the file_origins table one batch at a time, yielding each
+    batch of on-disk paths once it is inventoried"""
     file_pattern = re.compile('|'.join(ignored_file_patterns))
-    dir_pattern = re.compile('|'.join(ignored_directory_patterns))
     for prefix in data_dirs:
-        for fpaths in itertools.batched(filter(lambda x: x.is_file(), prefix.glob("**")), INGEST_IDENTIFY_FILES_BATCH_SIZE):
+        for fpaths in itertools.batched(filter(lambda x: x.is_file(), prefix.glob("**")), batch_size):
             new_files = identify_new_files(conn, host, fpaths)
             if len(new_files) == 0:
-                log.debug(f"Found zero new files from {fpaths}")
-                continue
-            with conn.transaction():
-                log.info(f"Inventorying {len(new_files)} new files")
-                log.debug("\n".join(new_files))
+                log.debug(f"Found zero new files from {len(fpaths)} under {prefix}")
+            else:
+                log.debug(f"Inventorying {len(new_files)} new files")
                 origin_records = []
-                for fn in tqdm(new_files):
+                for fn in new_files:
                     if file_pattern.match(fn):
                         log.debug(f"Skipping {fn} because it matches the ignored files pattern")
                         continue
-                    log.info(f"Inventorying {len(new_files)} new files")
-                    log.debug("\n".join(new_files))
-                    origin_records = []
-                    for fn in tqdm(new_files):
-                        if file_pattern.match(fn):
-                            log.debug(f"Skipping {fn} because it matches the ignored files pattern")
-                            continue
-                        try:
-                            stat_result = os.stat(fn)
-                            origin_records.append(FileOrigin(
-                                origin_host=host,
-                                origin_path=fn,
-                                creation_time=creation_time_from_filename(fn, stat_result=stat_result),
-                                modification_time=datetime.datetime.fromtimestamp(stat_result.st_mtime, tz=timezone.utc),
-                                size_bytes=stat_result.st_size,
-                            ))
-                        except FileNotFoundError:
-                            log.info(f"Skipped {fn} (broken link?)")
-                            continue
-                        except OSError as e:
-                            log.info(f"Skipping {fn} because of error ({e})")
-                    batch_file_origins(conn, origin_records)
+
+                    try:
+                        stat_result = os.stat(fn)
+                        origin_records.append(FileOrigin(
+                            origin_host=host,
+                            origin_path=fn,
+                            creation_time=creation_time_from_filename(fn, stat_result=stat_result),
+                            modification_time=datetime.datetime.fromtimestamp(stat_result.st_mtime, tz=timezone.utc),
+                            size_bytes=stat_result.st_size,
+                        ))
+                    except FileNotFoundError:
+                        log.info(f"Skipped {fn} (broken link?)")
+                        continue
+                    except OSError as e:
+                        log.info(f"Skipping {fn} because of error ({e})")
+
+                batch_file_origins(conn, origin_records)
+
+            yield [x.as_posix() for x in fpaths]
 
 def record_file_ingest_time(cur: psycopg.Cursor, rec : FileIngestTime):
     cur.execute("BEGIN")
