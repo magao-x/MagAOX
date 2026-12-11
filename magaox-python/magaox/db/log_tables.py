@@ -113,10 +113,13 @@ class LogTable:
         '''Return insert parameters for a ``Telem`` or ``UserLog`` record'''
         return (rec.ts, rec.device) + tuple(_column_value(c, rec.msg) for c in self.columns)
 
-def load_log_tables(schema_folder: pathlib.Path, log_codes_file: pathlib.Path, extra_log_codes: list[str], derived_columns: dict[str, list[str]] = DERIVED_COLUMNS) -> dict[str, LogTable]:
+def load_log_tables(schema_folder: pathlib.Path, log_codes_file: pathlib.Path, extra_log_codes: list[str], derived_columns: dict[str, list[str]] | None = None) -> dict[str, LogTable]:
     '''Return a LogTable for every ``telem_*`` event code in ``log_codes_file``, plus those in ``extra_log_codes``,
-    with the derived columns listed for their codes in ``derived_columns``
+    with the derived columns listed for their codes in ``derived_columns`` (default ``DERIVED_COLUMNS``)
     '''
+    if derived_columns is None:
+        derived_columns = DERIVED_COLUMNS
+
     schemas = {}
     tables = {}
     for line in pathlib.Path(log_codes_file).read_text().splitlines():
