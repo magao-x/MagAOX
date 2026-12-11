@@ -45,7 +45,7 @@ Every case is timed from the woofer write, so the counter's curve includes all o
 - **R3. Posting Δ.** In `counter` and `both`, at the poke time, with the woofer poke written first in `both`:
   - wait `counter.postDelayUs`;
   - write sign · Δ to `counter.stream` (default `aol0_tweeterOffload`) with `ImageStreamIO_UpdateIm_atime`, with `atime` = the CLOCK_ISIO time taken right after the woofer write (or at the poke time in `counter`).
-- **R4. Post delay.** `counter.postDelayUs` < 0 (the default) measures the gap at run start from the stream's current frame: `writetime − atime` of t2wOffloader's last post. The run refuses if that frame has no woofer stamp (`atime == writetime`) or the gap is outside 0–1000 µs. A value ≥ 0 is used as given. The value used is logged and written to the headers (`POSTDLY`).
+- **R4. Post delay.** `counter.postDelayUs` (default 10 µs) is used as given; a run refuses to start if it is < 0. The value used is logged and written to the headers (`POSTDLY`). (Originally a value < 0 measured t2wOffloader's gap from the stream; removed 2026-12-11, see Debugging.)
 - **R5. End of each trial.** With the woofer zeroed, send `counterOffload.zero.request` = On, then wait `poke.settle`. Zeroing is exact whatever the leak or clipping.
 - **R6. Start checks for `counter` and `both`.** The run refuses, and logs why, unless:
   - `t2wOffloader.offload` is reported off;
@@ -113,7 +113,7 @@ Steps:
 
 ## Follow-up and Edge Cases
 
-- **The handoff dominates.** counterOffload's ramp starts at its receipt time, so its own handoff (about 16 µs) and the post delay add directly. The app's post delay should match t2wOffloader's within a few µs; R4 measures it.
+- **The handoff dominates.** counterOffload's ramp starts at its receipt time, so its own handoff (about 16 µs) and the post delay add directly. The app's post delay should match t2wOffloader's within a few µs; R4 sets it from the config.
 - **Woofer-write phase.** The delay scan covers every phase of the woofer write in the frame. The phase t2wOffloader actually uses is fixed by its frame processing. To read it off the per-delay results, it could be measured later from t2wOffloader's woofer-write `atime` relative to camWFS frames.
 - **Actuator clipping.** t2wOffloader's woofer actuator clipping (`actLim`) is not modelled.
 - **Synco.** If synco is not running, the counter produces nothing and `counter` shows no response. The settled value then flags it.
@@ -180,3 +180,48 @@ User: "ok, implement". Done in `apps/dmTemporalResponse/dmTemporalResponse.hpp`,
     continues, as for `loop_state`).  `counterSetting` became `watchedSetting` with the change flag as a
     parameter.
   - t2wOffloader stays with `offload` off, not at gain 0: offloading at any gain posts to the stream the app writes.
+- 2026-12-11, post-delay creep (fixed with option 2; not yet built or tested).
+  - **Symptom.** With `counter.postDelayUs` < 0, `POSTDLY` rises by about 3 µs with every `counter` or `both` run, whatever the
+    mode or gain. On 2026-11-24 it went 9.9 → 13.3 → 16.1 → 18.6 → 21.7 → 24.1 µs over six runs. On 2026-12-10 it went
+    from 8.1 µs (2026-12-10T230352) to 96.3 µs (2026-12-10T233502) over 34 runs.
+  - **Cause.** `prepareCounter()` takes `stampedGapUs( atime, writetime )` of the last frame in `counter.stream`
+    (`dmTemporalResponse.hpp:3591` at e19aa2fa) as t2wOffloader's gap. The app refuses to start unless t2wOffloader's
+    `offload` is off, so after the first run that frame is the app's own last `postCounter()`. Its `atime` is the
+    CLOCK_ISIO stamp taken after `writeDM()`, and its `writetime` is when `ImageStreamIO_UpdateIm_atime` ran. Each run
+    therefore inherits the previous run's achieved delay, about 3 µs longer than the delay it used. Only the first run
+    after a t2wOffloader post measures t2wOffloader.
+  - **Impact.**
+    - Levels and gains are unaffected, since they are read at 2–3 ms.
+    - Counter timing is shifted. For mode 1 (ten runs, gain 0.81), counter t50 moved about 1.8 µs per µs of post delay,
+      from 1026 µs at 20 µs to about 1090 µs at 58 µs.
+    - The `both` transient grew with it: its peak went from +0.14 at 18 µs to +0.28 at 86 µs.
+    - The mode-10 runs (89–96 µs) and later mode-1 runs do not represent t2wOffloader's timing.
+  - **Workaround until fixed:** set `counter.postDelayUs` ≥ 0 in the config, for example 10 µs. It is config-only, so the
+    app needs a restart.
+  - **Proposed fix (DT-Q5, to choose):**
+    1. *Measure only a t2wOffloader post (recommended).*
+       - After each post, keep the stream's `cnt0` (`m_lastPostCnt0`).
+       - When the gap is measured from a frame the app did not write, cache it as `m_t2wGapUs`.
+       - At run start, if `md->cnt0 == m_lastPostCnt0`, the frame is the app's own: reuse `m_t2wGapUs`.
+       - If nothing is cached (the app restarted after posting), refuse to start with the existing "offload once with
+         t2wOffloader, or set counter.postDelayUs" message.
+    2. *Drop the measurement.* Require `counter.postDelayUs` ≥ 0, with a default near t2wOffloader's typical gap
+       (10–17 µs on the bench). Simplest, but the value can go stale if t2wOffloader's timing changes.
+    - **Either way:**
+      - Record where the delay came from in a new card, `POSTSRC` (`config`, `t2wOffloader`, or `cached`).
+      - Optionally make `postDelayUs` an INDI tunable, so it can change between runs without a restart.
+  - **DT-Q5 answer (user, 2026-12-11):** option 2, the simplest, since t2wOffloader's timing is unlikely to change.
+    No `POSTSRC` card (the delay is always configured) and no INDI tunable.
+  - **Implemented (2026-12-11), on `ktwitchell/counter-offload`:**
+    - `counter.postDelayUs` defaults to 10 µs, within the 5–17 µs t2wOffloader gaps measured on the bench by the first
+      run of each session.
+    - `prepareCounter()` refuses a run with `counter.postDelayUs` < 0, before opening the stream, and otherwise uses
+      the configured value.
+    - `dmTemporalResponseMath::stampedGapUs()` and its test are removed, since nothing measures the gap any more.
+    - Doc page: the post, start-check and config-table entries.
+    - **Tests.**
+      - The default is 10.
+      - A negative delay is refused without opening the stream.
+      - The regression: with a stamped frame (gap 25 µs) in the stream, two consecutive `prepareRun()` calls both use
+        the configured 30 µs.
+    - Build, unit tests and clang-format are to be run on the build machine.

@@ -544,27 +544,6 @@ inline int loadCubePlane( mx::improc::eigenImage<float> &plane, /**< [out] the p
     return 0;
 }
 
-/// The woofer-write-to-post gap t2wOffloader stamps on its tweeter offload frame.
-/** t2wOffloader posts the frame with its woofer write time as atime, so writetime - atime is the gap.  A frame posted
- * without a stamp has atime == writetime.
- *
- * \returns the gap [us]
- * \returns -1 if the frame has no stamp, or the gap is negative or over 1000 us
- */
-inline double stampedGapUs( const timespec &atime,    /**< [in] the frame's atime */
-                            const timespec &writetime /**< [in] the frame's writetime */
-)
-{
-    if( atime.tv_sec == writetime.tv_sec && atime.tv_nsec == writetime.tv_nsec )
-    {
-        return -1;
-    }
-
-    double gap = tsDiffUs( writetime, atime );
-
-    return ( gap >= 0 && gap <= 1000 ) ? gap : -1;
-}
-
 /// Whether a stream holds a single float image plane.
 /** mxlib's milkImage creates 2-D images as 3-D with one slice, so both forms are accepted.
  *
@@ -1322,9 +1301,9 @@ struct dmTemporalResponseWfsShmimT
  * metrics.
  *
  * In the counter and both cases the app stands in for t2wOffloader: after the (actual or, for counter, notional)
- * woofer write it waits t2wOffloader's post delay and posts the matching tweeter Δ to the stream counterOffload watches,
- * with the woofer-write time as atime, so counterOffload makes its real counter ramp.  Every curve is timed from the
- * woofer write and projected onto the woofer's reference pattern.
+ * woofer write it waits the configured post delay (counter.postDelayUs) and posts the matching tweeter Δ to the stream
+ * counterOffload watches, with the woofer-write time as atime, so counterOffload makes its real counter ramp.  Every
+ * curve is timed from the woofer write and projected onto the woofer's reference pattern.
  *
  * \ingroup dmTemporalResponse
  */
@@ -1427,7 +1406,7 @@ class dmTemporalResponse : public MagAOXApp<true>,
 
         std::string m_counterStream; ///< The stream counterOffload watches, written with the tweeter Δ.
 
-        double m_postDelayUs{ -1 }; ///< Configured woofer-write-to-post delay [us]; < 0 measures it from the stream.
+        double m_postDelayUs{ 10 }; ///< Configured woofer-write-to-post delay [us]; must be >= 0.
 
         int m_t2wOffloading{ -1 }; ///< t2wOffloader offload toggle at run start: 1 on, 0 off, -1 unknown.
 
@@ -1541,8 +1520,8 @@ class dmTemporalResponse : public MagAOXApp<true>,
     /// The stream counterOffload watches, written with the tweeter Δ in the counter and both cases.
     std::string m_counterStreamName{ "aol0_tweeterOffload" };
 
-    /// Delay from the woofer write to posting Δ [us].  < 0 measures t2wOffloader's gap from the stream at run start.
-    double m_postDelayUs{ -1 };
+    /// Delay from the woofer write to posting Δ [us], standing in for t2wOffloader's gap.  Must be >= 0.
+    double m_postDelayUs{ 10 };
 
     /// INDI device name of counterOffload, whose settings are recorded and whose zero is requested after each trial.
     std::string m_counterDevName{ "counterOffload" };
@@ -2674,8 +2653,8 @@ inline void dmTemporalResponse::setupConfig()
                 "postDelayUs",
                 false,
                 "float",
-                "Delay from the woofer write to posting delta [us].  < 0 measures t2wOffloader's gap from the stream at run "
-                "start.  Default -1." );
+                "Delay from the woofer write to posting delta [us], standing in for t2wOffloader's gap.  Must be >= 0.  "
+                "Default 10." );
 
     config.add( "counter.device",
                 "",
@@ -3518,6 +3497,11 @@ inline int dmTemporalResponse::prepareCounter()
         return log<software_error, -1>( { __FILE__, __LINE__, "counter.case counter and both require poke mode t2wMode" } );
     }
 
+    if( m_run.m_postDelayUs < 0 )
+    {
+        return log<software_error, -1>( { __FILE__, __LINE__, "counter.postDelayUs must be >= 0" } );
+    }
+
     // This app writes the stream t2wOffloader posts to, so t2wOffloader must not be offloading.
     if( m_run.m_t2wOffloading != 0 )
     {
@@ -3581,25 +3565,9 @@ inline int dmTemporalResponse::prepareCounter()
     m_deltaPos = plane * m_run.m_pokeAmp;
     m_deltaNeg = plane * -m_run.m_pokeAmp;
 
-    if( m_run.m_postDelayUs >= 0 )
-    {
-        m_postDelayUsed = m_run.m_postDelayUs;
-    }
-    else
-    {
-        // t2wOffloader's last post is still in the stream: its writetime - atime is t2wOffloader's gap.
-        m_postDelayUsed = stampedGapUs( m_counterImage.md->atime, m_counterImage.md->writetime );
-
-        if( m_postDelayUsed < 0 )
-        {
-            closeCounter();
-            return log<software_error, -1>( { __FILE__,
-                                              __LINE__,
-                                              m_run.m_counterStream +
-                                                  " has no t2wOffloader woofer stamp to measure the post delay from: "
-                                                  "offload once with t2wOffloader, or set counter.postDelayUs" } );
-        }
-    }
+    // Configured, not measured from the stream: once the app has posted, the stream's last frame is its own post, and
+    // measuring that crept the delay up by the app's own overhead every run.
+    m_postDelayUsed = m_run.m_postDelayUs;
 
     log<text_log>( "counter case " + offloadCaseName( m_run.m_offloadCase ) + ": posting mode " +
                        std::to_string( m_run.m_t2wMode ) + " to " + m_run.m_counterStream + " " +

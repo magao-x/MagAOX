@@ -1380,7 +1380,7 @@ TEST_CASE( "dmTemporalResponse configuration defaults", "[dmTemporalResponse][co
     REQUIRE( app.m_offloadCaseName == "woofer" );
     REQUIRE( app.m_t2wMode == 4 );
     REQUIRE( app.m_counterStreamName == "aol0_tweeterOffload" );
-    REQUIRE( app.m_postDelayUs == -1 );
+    REQUIRE( app.m_postDelayUs == Approx( 10 ) );
     REQUIRE( app.m_counterDevName == "counterOffload" );
     REQUIRE( app.m_offloaderDevName == "t2wOffloader" );
 
@@ -2563,7 +2563,7 @@ TEST_CASE( "dmTemporalResponse measurement thread", "[dmTemporalResponse][run]" 
     REQUIRE( running == false );
 }
 
-/// Verify the t2wMode and offload-case helpers: names, cube planes, the stamped post gap, and the curve summary.
+/// Verify the t2wMode and offload-case helpers: names, cube planes, the float-plane check, and the curve summary.
 /**
  * \ingroup dmTemporalResponse_unit_test
  */
@@ -2575,7 +2575,6 @@ TEST_CASE( "dmTemporalResponse counter-offload helpers", "[dmTemporalResponse][h
     dmTemporalResponseMath::parseOffloadCase( offloadCase(), "" );
     dmTemporalResponseMath::offloadCaseName( offloadCase() );
     dmTemporalResponseMath::loadCubePlane( mx::improc::eigenImage<float>(), "", 0, 0, 0 );
-    dmTemporalResponseMath::stampedGapUs( timespec(), timespec() );
     dmTemporalResponseMath::isFloatPlane( IMAGE_METADATA() );
     dmTemporalResponseMath::loopQuiet( 0, 0, 0 );
     dmTemporalResponseMath::curveSummary( 0, 0, 0, {}, 0 );
@@ -2630,15 +2629,6 @@ TEST_CASE( "dmTemporalResponse counter-offload helpers", "[dmTemporalResponse][h
 
         std::error_code ec;
         std::filesystem::remove_all( dir, ec );
-    }
-
-    SECTION( "the stamped gap is writetime - atime, and -1 without a stamp or out of range" )
-    {
-        timespec w{ 100, 50000 };
-        REQUIRE( stampedGapUs( timespec{ 100, 30000 }, w ) == Approx( 20 ) );
-        REQUIRE( stampedGapUs( w, w ) == -1 );                      // no stamp
-        REQUIRE( stampedGapUs( timespec{ 100, 60000 }, w ) == -1 ); // negative
-        REQUIRE( stampedGapUs( timespec{ 99, 0 }, w ) == -1 );      // over 1000 us
     }
 
     SECTION( "a float plane is 2-D, or 3-D with one slice as milkImage creates it" )
@@ -2869,12 +2859,18 @@ TEST_CASE( "dmTemporalResponse counter-offload start validation", "[dmTemporalRe
         REQUIRE( app.prepareRun( now ) == -1 );
     }
 
-    SECTION( "the post delay is measured from t2wOffloader's stamp, and refused without one" )
+    SECTION( "a negative post delay is refused" )
     {
         app.m_postDelayUs = -1;
-        REQUIRE( app.prepareRun( now ) == -1 ); // a new stream has no stamp
+        REQUIRE( app.prepareRun( now ) == -1 );
         REQUIRE_FALSE( app.m_counterOpened );
+        REQUIRE( app.m_postDelayUsed == -1 );
+    }
 
+    SECTION( "the post delay is the configured value, whatever stamp the stream's last frame carries" )
+    {
+        // The app's own last post leaves writetime - atime = its achieved delay in the stream.  Measuring that made
+        // the delay creep up every run; the configured value must be used instead.
         IMAGE im{};
         REQUIRE( ImageStreamIO_openIm( &im, app.m_counterStreamName.c_str() ) == IMAGESTREAMIO_SUCCESS );
         im.md->writetime = timespec{ 100, 50000 };
@@ -2882,7 +2878,12 @@ TEST_CASE( "dmTemporalResponse counter-offload start validation", "[dmTemporalRe
         ImageStreamIO_closeIm( &im );
 
         REQUIRE( app.prepareRun( now ) == 0 );
-        REQUIRE( app.m_postDelayUsed == Approx( 25 ) );
+        REQUIRE( app.m_postDelayUsed == Approx( 30 ) );
+
+        timespec later = now;
+        later.tv_sec += 1; // a separate run directory
+        REQUIRE( app.prepareRun( later ) == 0 );
+        REQUIRE( app.m_postDelayUsed == Approx( 30 ) );
     }
 
     SECTION( "the woofer case does not open the stream" )
