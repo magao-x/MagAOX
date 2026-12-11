@@ -46,7 +46,9 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
 - `magaox/db/ingest.py`: `batch_telem` and `batch_user_log` are replaced by `batch_log_records`, which groups records
   by event code.  Records with no table are skipped, with a warning for `telem_*` codes (schema folder older than
   logdump) and at debug level otherwise.  This also fixes `batch_user_log`, which inserted `(ec, msg)` columns into
-  the schema-generated `user_log` table (`email`, `message`).
+  the schema-generated `user_log` table (`email`, `message`).  It returns the skipped `telem_*` codes, and `backfill`
+  does not record a file in `file_ingest_times` when any were skipped, so a backfill after updating the schema folder
+  and rerunning `setup` picks it up again (`ON CONFLICT DO NOTHING` makes the re-insert of other codes harmless).
 - `xtelemdb setup` creates the log tables before running `sql/*.sql`, since the index, function, and view now refer
   to `telem_observer`.  `00-setup_tables_and_indices.sql` no longer creates `telem`; `observations_between()` and
   the `observations` view (now `CREATE OR REPLACE`) read `telem_observer`.  The commented-out dynamic views over
