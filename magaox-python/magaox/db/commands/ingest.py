@@ -16,7 +16,7 @@ from watchdog.observers import Observer, BaseObserverSubclassCallable
 
 from ._base import BaseDbCommand
 from .. import ingest
-from ..log_tables import LogTable
+from ..log_tables import LogTable, warn_table_mismatch
 from ..records import Telem, FileOrigin, UserLog
 from ...constants import DEFAULT_PREFIX
 from ...utils import creation_time_from_filename
@@ -183,6 +183,8 @@ class Ingest(BaseDbCommand):
             try:
                 self._connections[configkey] = self.databases[configkey].connect()
                 log.info(f"Connected to {configkey} db")
+                with self._connections[configkey].transaction():
+                    warn_table_mismatch(self._connections[configkey].cursor(), self._log_tables, self.log_codes_file)
             except Exception:
                 log.exception(f"Failed to connect to {configkey} ({self.databases[configkey]})")
                 connections_to_reattempt.add(configkey)

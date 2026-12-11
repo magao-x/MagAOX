@@ -16,6 +16,7 @@ __all__ = [
     'DerivedColumn',
     'LogTable',
     'check_derived_columns',
+    'warn_table_mismatch',
     'load_log_tables',
 ]
 
@@ -180,3 +181,27 @@ def check_derived_columns(cur, tables: dict[str, LogTable]):
                     f"{table.ec}.{d.name} is {row['existing']} but its schema member is now {d.sql_type}; "
                     f"drop the column (ALTER TABLE {table.ec} DROP COLUMN \"{d.name}\") and rerun setup"
                 )
+
+def warn_table_mismatch(cur, tables: dict[str, LogTable], log_codes_file: pathlib.Path):
+    '''Warn about event codes with a table in the database but not in ``tables``, or the reverse
+
+    ``tables`` comes from this host's ``log_codes_file`` and schemas, which can be older or newer than the tree
+    ``xtelemdb setup`` last ran from.  Records for a code missing on either side are not stored.
+    '''
+    # partitions of the legacy telem table share the prefix, so skip them
+    cur.execute('''
+        SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+          AND (c.relname LIKE 'telem\\_%%' OR c.relname = ANY(%s))
+    ''', (list(tables),))
+    in_db = {row['relname'] for row in cur}
+
+    only_db = sorted(in_db - tables.keys())
+    if only_db:
+        log.warning(f"Tables {only_db} have no event code in {log_codes_file}; their records will be skipped "
+                    f"until this host's source tree is updated")
+
+    only_local = sorted(tables.keys() - in_db)
+    if only_local:
+        log.warning(f"Event codes {only_local} from {log_codes_file} have no table in the database; their inserts "
+                    f"will fail until xtelemdb setup is rerun from a tree that has them")
