@@ -144,6 +144,8 @@ Backfill used to inventory every file under `data_dirs` before ingesting any, wh
 - `batch_size` (default 5000, was a fixed 500) sets files per inventory transaction.  A failure loses at most one
   batch of inventory rows; ingest commits per file regardless.
 - `backfill` walks `telem` first, so ingest starts before `rawimages` is walked.
+- Each worker thread keeps one connection per database (`threading.local`) instead of connecting per file, and
+  drops it after an error so the next file reconnects.  `DbConfig.connect` now passes `port`, which it ignored.
 
 ## Follow-ups
 
