@@ -45,7 +45,9 @@ Branch: `jlong/telem-per-type-tables`, stacked on `jlong/fbs-to-sql-struct-enum`
   `extra_log_codes`, and `log_tables()`, so `setup`, `backfill`, and `ingest` share the table set.
 - `magaox/db/ingest.py`: `batch_telem` and `batch_user_log` are replaced by `batch_log_records`, which groups records
   by event code.  Records with no table are skipped, with a warning for `telem_*` codes (schema folder older than
-  logdump) and at debug level otherwise.  This also fixes `batch_user_log`, which inserted `(ec, msg)` columns into
+  logdump) and at debug level otherwise.  On connecting, `backfill` and `ingest` compare this host's event codes with the
+  `telem_*` tables in the database (`warn_table_mismatch`, skipping partitions of the legacy `telem`) and warn about
+  codes missing on either side, since the table set comes from the local `logCodes.dat`, not the database.  This also fixes `batch_user_log`, which inserted `(ec, msg)` columns into
   the schema-generated `user_log` table (`email`, `message`).  It returns the skipped `telem_*` codes, and `backfill`
   does not record a file in `file_ingest_times` when any were skipped, so a backfill after updating the schema folder
   and rerunning `setup` picks it up again (`ON CONFLICT DO NOTHING` makes the re-insert of other codes harmless).
