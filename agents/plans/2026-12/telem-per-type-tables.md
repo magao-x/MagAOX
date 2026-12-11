@@ -131,6 +131,20 @@ schemas.  `magaox/db/derived_columns.py` lists `field.member` paths per event co
 - Removing an entry does not drop its column; drop it by hand.
 - `xquicklook` `repack_telem` selects only non-generated columns, so derived columns do not appear in the zarr.
 
+## Streaming backfill
+
+Backfill used to inventory every file under `data_dirs` before ingesting any, which took most of a day on exao1.
+
+- `update_file_inventory` had its per-file loop pasted inside itself, so each batch of new files was stat'ed and
+  upserted once per file in the batch (500x the work).  That is also the stacked 500/500 and 0/500 progress bars.
+- It is replaced by `iter_file_inventory`, which yields each batch of on-disk paths after inventorying it.
+  `backfill` queries that batch's un-ingested `.bintel` files (`identify_non_ingested_telem` now takes `paths`) and
+  submits them to the worker pool, waiting when `4 * parallel_jobs` are pending so the walk stays close to the
+  workers.  One progress bar counts ingested files, with a total that grows as batches are scanned.
+- `batch_size` (default 5000, was a fixed 500) sets files per inventory transaction.  A failure loses at most one
+  batch of inventory rows; ingest commits per file regardless.
+- `backfill` walks `telem` first, so ingest starts before `rawimages` is walked.
+
 ## Follow-ups
 
 - Backfill reads only `.bintel`, so historical `user_log` entries (in `.binlog`) are not backfilled; only live
