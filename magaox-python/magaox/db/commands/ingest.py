@@ -57,7 +57,7 @@ class NewXFilesHandler(FileSystemEventHandler):
             origin_host=self.host,
             origin_path=event.src_path,
             creation_time=creation_time_from_filename(event.src_path, stat_result=stat_result),
-            modification_time=datetime.datetime.fromtimestamp(stat_result.st_mtime),
+            modification_time=datetime.datetime.fromtimestamp(stat_result.st_mtime, tz=datetime.timezone.utc),
             size_bytes=stat_result.st_size,
         )
 
