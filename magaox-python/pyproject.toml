@@ -31,6 +31,7 @@ dependencies = [
 xtelemdb = "magaox.cli:XTELEMDB.main"
 xquicklook = "magaox.cli:XQUICKLOOK.main"
 xaudioclient = "magaox.tts.client:XAudioClient.run"
+xdmplayback = "magaox.dm_playback:XDmPlayback.run"
 
 [dependency-groups]
 tts = [
