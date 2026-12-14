@@ -104,6 +104,18 @@ class statusCombo : public xWidget
                 const std::string &label /**< [in] label text shown beside the combo box */,
                 const std::string &units /**< [in] optional units suffix appended to the label */ );
 
+    /// Preferred width of the label, e.g. to find the widest label in a column of these widgets.
+    int labelWidthHint() const
+    {
+        return ui.label->sizeHint().width();
+    }
+
+    /// Give the label at least this width, so that the combo boxes of several widgets line up.
+    void setLabelMinimumWidth( int width /**< [in] minimum label width in pixels */ )
+    {
+        ui.label->setMinimumWidth( width );
+    }
+
     /// Replace the optional detailed control widget.
     void ctrlWidget( xWidget *cw /**< [in] replacement detailed control widget, or `nullptr` to hide it */ );
 

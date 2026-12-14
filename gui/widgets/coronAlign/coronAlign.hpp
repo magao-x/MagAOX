@@ -4,6 +4,7 @@
 #ifndef coronAlign_hpp
 #define coronAlign_hpp
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -509,6 +510,25 @@ coronAlign::coronAlign( QWidget *Parent, Qt::WindowFlags f ) : xWidget( Parent, 
     ui.fwlyot->setup( "fwlyot" );
     ui.stagepiaa->setup( "stagepiaa" );
     ui.stageipiaa->setup( "stageipiaa" );
+
+    // Each stage sits in a grid row beside one row of 40 px alignment buttons
+    // (the filter wheels beside the up / left-step-right / down rows of the
+    // Pupil/Focal/Lyot crosses, the PIAA stages beside the middle rows of
+    // theirs), so drop the vertical margins that would make them taller than a
+    // button. Give all stage labels the widest one's width so the position
+    // drop-downs line up.
+    const auto stages = { ui.fwpupil, ui.fwfpm, ui.fwlyot, ui.stagepiaa, ui.stageipiaa };
+    int stageLabelWidth = 0;
+    for( auto *stage : stages )
+    {
+        QMargins margins = stage->layout()->contentsMargins();
+        stage->layout()->setContentsMargins( margins.left(), 0, margins.right(), 0 );
+        stageLabelWidth = std::max( stageLabelWidth, stage->labelWidthHint() );
+    }
+    for( auto *stage : stages )
+    {
+        stage->setLabelMinimumWidth( stageLabelWidth );
+    }
 
     initializeProperties();
     onDisconnect();
