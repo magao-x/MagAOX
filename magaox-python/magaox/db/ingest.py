@@ -137,13 +137,14 @@ WHERE
 
 def iter_file_inventory(conn: psycopg.Connection, host: str, data_dirs: list[pathlib.Path],
                         ignored_file_patterns: list[str], ignored_directory_patterns: list[str],
-                        batch_size: int = INGEST_IDENTIFY_FILES_BATCH_SIZE) -> Iterator[list[str]]:
+                        batch_size: int = INGEST_IDENTIFY_FILES_BATCH_SIZE, refresh: bool = False) -> Iterator[list[str]]:
     """Add untracked local files (if any) to the file_origins table one batch at a time, yielding each
-    batch of on-disk paths once it is inventoried"""
+    batch of on-disk paths once it is inventoried. With ``refresh``, also update the modification time
+    and size of files already in the table."""
     file_pattern = re.compile('|'.join(ignored_file_patterns))
     for prefix in data_dirs:
         for fpaths in itertools.batched(filter(lambda x: x.is_file(), prefix.glob("**")), batch_size):
-            new_files = identify_new_files(conn, host, fpaths)
+            new_files = [x.as_posix() for x in fpaths] if refresh else identify_new_files(conn, host, fpaths)
             if len(new_files) == 0:
                 log.debug(f"Found zero new files from {len(fpaths)} under {prefix}")
             else:
