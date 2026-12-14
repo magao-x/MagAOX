@@ -137,6 +137,7 @@ INCLUDEDEPS= \
 	logger/types/ttmmod_params.hpp \
 	logger/types/user_log.hpp \
 	sys/thSetuid.hpp \
+	sys/sdNotify.hpp \
 	sys/runCommand.hpp \
 	sys/boundedCommand.hpp \
 	sys/cpuList.hpp \
@@ -167,6 +168,7 @@ OBJS = \
 	sys/boundedCommand.o \
 	sys/cpuList.o \
 	sys/thSetuid.o \
+	sys/sdNotify.o \
 	tty/netSerial.o \
 	tty/telnetConn.o \
 	tty/ttyIOUtils.o \

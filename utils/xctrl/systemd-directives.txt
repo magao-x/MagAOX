@@ -1,0 +1,59 @@
+# The default systemd directives that the [systemd] section of magaox.conf or an app's .conf may set.
+#
+# make install in utils/xctrl installs this file as /etc/magaox/systemd-directives.txt, always overwriting it.
+# Local edits go in /etc/magaox/systemd-directives.local.txt, which adds additional directives under [allowed]
+# or removes ones from the default under [disallowed]. make install creates an empty .local file if it does not exist.
+#
+# xctrl sync registers apps with systemd and includes any of the overrides in this allowlist if they are present 
+# in the <appname>.conf or magaox.conf files. The allowlist should only ever be root:root permissions so that 
+# a malicious systemd directive cannot be included in an app setting.   
+# 
+# Keys for [systemd] loaded from this file and .local overrides are case-insensitive. 
+#
+# Dangerous directives should not be included, for example those that name files or paths systemd opens or mounts 
+# as root, directives that grant elevated privileges to an app, or directives that would alter system behavior 
+# (StandardOutput=file:..., StandardInput, StandardError, TTYPath, RootDirectory, RootImage, BindPaths, ReadWritePaths, 
+# LoadCredential, StateDirectory, LogsDirectory, PIDFile, User, Group, Capabilities, Exec...)
+
+# The watchdog, start and stop timing, and restarts
+WatchdogSec
+TimeoutStartSec
+TimeoutStopSec
+TimeoutAbortSec
+RuntimeMaxSec
+Restart
+RestartSec
+RestartSteps
+RestartMaxDelaySec
+StartLimitIntervalSec
+StartLimitBurst
+KillSignal
+
+# CPU: priority and real-time scheduling of the whole app, and which cores it starts on
+Nice
+CPUAffinity
+CPUSchedulingPolicy
+CPUSchedulingPriority
+
+# Memory of the app's own cgroup, and how the kernel treats it when memory runs out
+MemoryMax
+MemoryHigh
+MemorySwapMax
+# OOMScoreAdjust
+
+# Resource limits of the app's processes (ulimit): LimitCORE=infinity for full core dumps, LimitMEMLOCK=infinity
+# for locked memory, LimitRTPRIO for real-time threads without root
+LimitCORE
+LimitNOFILE
+LimitMEMLOCK
+LimitRTPRIO
+LimitRTTIME
+LimitSTACK
+
+# Accounting for xctrl status -vv: IOAccounting=yes counts the app's disk reads and writes (IO), IPAccounting=yes its
+# network traffic (NET).  Off by default; IP accounting adds a small per-packet cost.
+IOAccounting
+IPAccounting
+MemoryAccounting
+TasksAccounting
+

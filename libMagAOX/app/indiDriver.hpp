@@ -86,7 +86,8 @@ public:
 
    /// Public c'tor
    /** Call pcf::IndiDriver c'tor, and then opens the FIFOs specified
-     * by parent.  If this fails, then m_good is set to false.
+     * by parent, emptying the input FIFO of anything sent to a previous instance.
+     * If this fails, then m_good is set to false.
      * test this with good().
      */
    indiDriver( parentT * parent,
@@ -112,6 +113,8 @@ public:
    virtual void handleNewProperty( const pcf::IndiProperty &ipRecv );
 
    virtual void handleSetProperty( const pcf::IndiProperty &ipRecv );
+
+   virtual void handleDelProperty( const pcf::IndiProperty &ipRecv );
 
    /// Define the execute virtual function.  This runs the processIndiRequests function in this thread, and does not return.
    virtual void execute(void);
@@ -150,6 +153,20 @@ indiDriver<parentT>::indiDriver ( parentT * parent,
    }
    setInputFd(fd);
 
+   // Empty the input FIFO of anything sent to a previous instance, before opening the
+   // output FIFO so that an indiserver connecting now greets us after this.
+   int flags = fcntl(fd, F_GETFL);
+   fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+   char buf[4096];
+   ssize_t nr;
+   size_t ndrained = 0;
+   while( (nr = read(fd, buf, sizeof(buf))) > 0 ) ndrained += nr;
+   fcntl(fd, F_SETFL, flags);
+   if(ndrained > 0)
+   {
+      parentT::template log<logger::text_log>("discarded " + std::to_string(ndrained) + " bytes of INDI input sent to a previous instance");
+   }
+
    errno = 0;
    fd = open( parent->driverOutName().c_str(), O_RDWR);
    if(fd < 0)
@@ -159,28 +176,6 @@ indiDriver<parentT>::indiDriver ( parentT * parent,
       return;
    }
    setOutputFd(fd);
-
-   // Open the ctrl fifo and write a single byte to it to trigger a restart
-   // of the xindidriver process.
-   // This allows indiserver to refresh everything.
-   errno = 0;
-   fd = open( parent->driverCtrlName().c_str(), O_RDWR);
-   if(fd < 0)
-   {
-      parentT::template log<logger::software_error>({__FILE__, __LINE__, errno, "Error opening control INDI FIFO."});
-      m_good = false;
-      return;
-   }
-   char c = 0;
-   int wrno = write(fd, &c, 1);
-   if(wrno < 0)
-   {
-      parentT::template log<logger::software_error>({__FILE__, __LINE__, errno, "Error writing to control INDI FIFO."});
-      m_good = false;
-   }
-
-
-   close(fd);
 }
 
 template<class parentT>
@@ -212,6 +207,12 @@ template<class parentT>
 void indiDriver<parentT>::handleSetProperty( const pcf::IndiProperty &ipRecv )
 {
    if(m_parent) m_parent->handleSetProperty(ipRecv);
+}
+
+template<class parentT>
+void indiDriver<parentT>::handleDelProperty( const pcf::IndiProperty &ipRecv )
+{
+   if(m_parent) m_parent->handleDelProperty(ipRecv);
 }
 
 template<class parentT>

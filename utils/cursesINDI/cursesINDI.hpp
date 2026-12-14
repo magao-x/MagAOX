@@ -15,6 +15,9 @@
 #include <set>
 #include <string_view>
 
+#include <pwd.h>
+#include <unistd.h>
+
 #include "../../INDI/libcommon/IndiClient.hpp"
 #include "cursesTableGrid.hpp"
 
@@ -371,6 +374,9 @@ cursesINDI::cursesINDI( const std::string &szName, const std::string &szVersion,
 
     m_yBot = 1;
 
+    // one log per user: /tmp is shared and sticky, so another user's log can be neither written nor removed
+    struct passwd *pw = getpwuid( getuid() );
+    m_msgFile = "/tmp/cursesINDI_logs_" + ( pw ? std::string( pw->pw_name ) : std::to_string( getuid() ) ) + ".txt";
     m_msgout.open( m_msgFile );
 
     if( !m_msgout )

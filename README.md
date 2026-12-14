@@ -137,6 +137,7 @@ The software install process (from BIOS setup to building the MagAO-X software) 
 | `/opt/MagAOX/source`        | Directory containing clones of this repo, [cacao-org/cacao](https://github.com/cacao-org/cacao), [jaredmales/mxlib](https://github.com/jaredmales/mxlib)                    , [jaredmales/milkzmq](https://github.com/jaredmales/milkzmq) |
 | `/opt/MagAOX/sys`           | Directory for application status files, e.g. PID lock-files |
 | `/opt/MagAOX/vendor`        | Vendor software packages (anything we aren't frequent committers to ourselves) |
+| `/opt/etc/magaox`           | Directory for systemd directive allowlists, root:root owned | 
 
 This directory structure is #define-ed in [libMagAOX/common/defaults.hpp](https://github.com/magao-x/MagAOX/blob/master/libMagAOX/common/paths.hpp).
 System directories are created and permissions are set by [setup/steps/ensure_dirs_and_perms.sh](https://github.com/magao-x/MagAOX/blob/master/setup/steps/ensure_dirs_and_perms.sh). If permissions get out of whack, it is safe to re-run that script.
@@ -158,5 +159,8 @@ The code is more-or-less carefully documented with doxygen
 To-do items are listed in the above sections.  Also see the Todo page in the doxygen html.  Other misc. items below:
 
 - [] split base INDI off into separate repo, which will be the minimum someone needs to have INDI utils for interacting with MagAO-X without installing the whole tree.
-- [] create indiserver startup script which takes a list of drivers from a config file, creates symlinks to xindidriver as needed, and then starts indiserver itself.
 - [] start issue tracking
+- [] Brian T. Carcich, Ascending Node Technologies, starting ca. March, 2022:
+  - [] make it possible to start and stop drivers and associated INDI protocol communications on-the-fly
+    - [x] eliminate xindidriver intermediate pass-through processes: indiserver now runs FIFO drivers itself (`-F`)
+  - See sub-directory 2022_ANT/ for more detail
