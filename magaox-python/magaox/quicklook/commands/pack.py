@@ -91,7 +91,7 @@ class Pack(BaseQuicklookCommand):
 
         # Don't open the destination archive unless we found something to pack
         # (avoid creating empty archives)
-        root = zarr.open(self.destination / self.name, mode=self.zarr_mode.value)
+        root = zarr.open_group(self.destination / self.name, mode=self.zarr_mode.value)
 
         total_files, orig_total_bytes, final_total_bytes = 0, 0, 0
 
@@ -115,7 +115,7 @@ class Pack(BaseQuicklookCommand):
                     dbconn,
                     self.path_rewrites,
                     threadpool,
-                    self.temp_root,
+                    self.parallel_jobs,
                 )
                 orig_total_bytes += orig_bytes
                 final_total_bytes += final_bytes
