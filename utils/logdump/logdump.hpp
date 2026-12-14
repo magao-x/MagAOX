@@ -61,21 +61,69 @@ class logdump : public mx::app::application
 
     bool m_follow{ false }; ///< Wait for appended records and newly discovered log files.
 
+    bool m_keepGoing{ false }; ///< If true, carry on past damaged entries and report each one.
+
     logPrioT m_level{ logPrio::LOG_DEFAULT }; ///< Maximum selected on-disk priority value.
 
     std::vector<eventCodeT> m_codes; ///< Selected event codes; empty selects every code.
 
-    /// Print one verified record with the selected priority formatting.
-    void printLogBuff( const logPrioT   &lvl /**< [in] Record priority. */,
-                       const eventCodeT &ec /**< [in] Record event code. */,
-                       const msgLenT    &len /**< [in] Serialized message length. */,
-                       bufferPtrT       &logBuff /**< [in] Complete verified record. */ );
+    /// Print one entry as standard text.
+    void printLogBuff( const parsedEntry &entry /**< [in] the decoded entry to print */ );
 
-    /// Print one verified record as JSON.
-    void printLogJson( const msgLenT &len /**< [in] Serialized message length. */,
-                       bufferPtrT    &logBuff /**< [in] Complete verified record. */ );
+    /// Print one entry as JSON.
+    void printLogJson( const parsedEntry &entry /**< [in] the decoded entry to print */ );
+
+    /// Check a decoded entry.
+    /** A v2 entry must pass its checksum. Any entry must fit.
+     * A v1 entry of a type this build doesn't know must also have a defined priority and a time not before
+     * the previous good entry in the file.
+     *
+     * \returns an empty string if the entry is good, or the reason it isn't ("structure" or "checksum").
+     */
+    static std::string checkEntry( const parsedEntry &entry,  ///< [in] the decoded entry
+                                   bool havePrev,             ///< [in] true if an earlier entry in the file was good
+                                   const timespecX &prevTs    ///< [in] the time of earlier entry, if havePrev
+    );
+
+    /// Search file for the place to recover at after a damaged entry.
+    /** Reads the file from the damaged entry to the end into memory and searches it with the same recovery as
+     * logMapRecover.
+     *
+     * \returns the offset of the place to carry on, from \p pos, or flatlogs::entryNotFound if there is none.
+     */
+    static size_t findRestart( FILE *fin,                    ///< [in] the open file
+                               logVersionT version,           ///< [in] the file's format version
+                               off_t pos,                    ///< [in] the offset of the damaged entry
+                               const std::string &reason,    ///< [in] why the entry is damaged
+                               bool havePrev,                ///< [in] true if an earlier entry in the file was good
+                               const timespecX &prevTs,      ///< [in] the time of that entry, if havePrev
+                               bool *endsBeforeEOF = nullptr ///< [out] [optional] true if the entry found at the
+                                                                    /// restart point ends before the end of the file
+    );
 
   public:
+    /// Result of reading the next entry in a file.
+    enum class readResult
+    {
+        entry,      ///< An entry's bytes were read.
+        incomplete, ///< The file ends part way through an entry.
+        end         ///< There is nothing more to read.
+    };
+
+    /// Read the next whole entry from a file into a buffer.
+    /** Reads the header to get the entry's size, then reads the rest of the entry.
+     * If the file ends part way through and entry, the file position is returned to the start of the entry.
+     * A length so large that the size wraps around results in an entry of just the header,
+     * which then fails to decode.
+     *
+     * \returns readResult::entry, readResult::incomplete or readResult::end.
+     */
+    static readResult readEntry( size_t &entrySize,            ///< [out] the size of the entry
+                                 std::vector<char> &buff,      ///< [in,out] holds the entry
+                                 FILE *fin,                    ///< [in] the open file
+                                 logVersionT version           ///< [in] the file's version
+    );
+
     /// Register command-line configuration options.
     virtual void setupConfig();
 
@@ -86,6 +134,10 @@ class logdump : public mx::app::application
     virtual int execute();
 
     /// Report the first and last complete record timestamps for each selected file.
+    /** Files with no complete record are skipped.
+     *
+     * \returns 0 on success, -1 if a file can't be opened or read.
+     */
     virtual int gettimes( std::vector<std::string> &logs /**< [in] Chronologically ordered input files. */ );
 };
 
@@ -196,6 +248,16 @@ void logdump::setupConfig()
                 false,
                 "bool",
                 "JSON mode: emits one JSON document per line for each record in the log" );
+    config.add( "keepGoing",
+                "k",
+                "keepGoing",
+                argType::True,
+                "",
+                "keepGoing",
+                false,
+                "bool",
+                "Continue past damaged entries and report each one, instead of stopping at the first.  If damaged entries "
+                "found, the exist status is still an error.  Can't be used with --follow." );
 }
 
 void logdump::loadConfig()
@@ -249,6 +311,11 @@ void logdump::loadConfig()
 
     config( m_follow, "follow" );
 
+    if( config.isSet( "keepGoing" ) )
+    {
+        m_keepGoing = true;
+    }
+
     if( m_follow )
     {
         m_nfiles = 1; // default to 1 if follow is set.
@@ -267,12 +334,165 @@ void logdump::loadConfig()
     std::cerr << m_codes.size() << "\n";
 }
 
+logdump::readResult logdump::readEntry( size_t &entrySize, std::vector<char> &buff, FILE *fin, logVersionT version )
+{
+    entrySize = 0;
+
+    off_t start = ftello( fin );
+
+    size_t minHead = entryMinHeadSize( version );
+    if( minHead == 0 )
+    {
+        return readResult::end;
+    }
+
+    if( buff.size() < static_cast<size_t>( logHeaderV2::maxHeadSize ) )
+    {
+        buff.resize( logHeaderV2::maxHeadSize );
+    }
+
+    size_t nrd = fread( buff.data(), sizeof( char ), minHead, fin );
+    if( nrd == 0 )
+    {
+        return readResult::end;
+    }
+
+    auto backUp = [&]()
+    {
+        fseeko( fin, start, SEEK_SET );
+        return readResult::incomplete;
+    };
+    
+    // A short read means the entry hasn't finished writing (or the file was truncated).
+    if( nrd < minHead )
+    {
+        return backUp();
+    }
+
+    size_t hSz = entryHeaderSize( buff.data(), version );
+    if( hSz > minHead )
+    {
+        nrd = fread( buff.data() + minHead, sizeof( char ), hSz - minHead, fin );
+        if( nrd < hSz - minHead )
+        {
+            return backUp();
+        }
+    }
+
+    size_t total = entryTotalSize( buff.data(), version );
+    if( total < hSz )
+    {
+        // Assuming length is so large that the size wrapped around;
+        // return just the header, which will fail to decode.
+        entrySize = hSz;
+        return readResult::entry;
+    }
+
+    if( total > buff.size() )
+    {
+        // Only grow the buffer to a size the file can hold, since a damaged length can claim anything.
+        off_t fsz = mx::ioutils::fileSize( fileno( fin ) );
+        if( fsz < start || static_cast<size_t>( fsz - start ) < total )
+        {
+            return backUp();
+        }
+        buff.resize( total );
+    }
+
+    nrd = fread( buff.data() + hSz, sizeof( char ), total - hSz, fin );
+    if( nrd < total - hSz )
+    {
+        return backUp();
+    }
+
+    entrySize = total;
+    return readResult::entry;
+}
+
+std::string logdump::checkEntry( const parsedEntry &entry, bool havePrev, const timespecX &prevTs )
+{
+    switch( entry.status )
+    {
+    case entryStatus::checksumOk:
+    case entryStatus::noChecksum:
+        break;
+    case entryStatus::checksumMismatch:
+        return "checksum";
+    default:
+        return "structure";
+    }
+
+    // Since v1 has no checksum, an unknown event code can be a sign of problems after a damaged length,
+    // so a v1 entry with an unknown event code is only accepted if it has a valid priority and chronologically
+    // comes after the previous entry.
+    if( entry.status == entryStatus::noChecksum && !logCodeValid( entry.eventCode ) )
+    {
+        timespecX ts = entry.ts;
+        if( !logMapPriorityValid( entry.prio ) || ( havePrev && ts < prevTs ) )
+        {
+            return "structure";
+        }
+    }
+
+    return "";
+}
+
+size_t logdump::findRestart( FILE *fin,
+                             logVersionT version,
+                             off_t pos,
+                             const std::string &reason,
+                             bool havePrev,
+                             const timespecX &prevTs,
+                             bool *endsBeforeEOF )
+{
+    if( endsBeforeEOF )
+    {
+        *endsBeforeEOF = false;
+    }
+
+    off_t fsz = mx::ioutils::fileSize( fileno( fin ) );
+    if( fsz <= pos )
+    {
+        return entryNotFound;
+    }
+
+    std::vector<char> rest( fsz - pos );
+
+    fseeko( fin, pos, SEEK_SET );
+    size_t nrd = fread( rest.data(), sizeof( char ), rest.size(), fin );
+    rest.resize( nrd );
+
+    logStep failed;
+    failed.m_entry = parseEntry( rest.data(), rest.size(), version );
+
+    // An entry that passes its checksum ends where its length says.
+    size_t restart = failed.m_entry.entrySize;
+    if( !( reason == "message" && failed.m_entry.status == entryStatus::checksumOk ) )
+    {
+        restart = logMapRecover( rest.data(), rest.size(), 0, version, failed, havePrev ? &prevTs : nullptr );
+    }
+
+    if( endsBeforeEOF && restart != entryNotFound && restart < rest.size() )
+    {
+        parsedEntry found = parseEntry( rest.data() + restart, rest.size() - restart, version );
+        *endsBeforeEOF = ( found.entrySize > 0 && restart + found.entrySize < rest.size() );
+    }
+
+    return restart;
+}
+
 int logdump::execute()
 {
 
     if( m_file == "" && m_prefixes.size() != 1 )
     {
         return -1; // error message will have been printed in loadConfig.
+    }
+
+    if( m_keepGoing && m_follow )
+    {
+        std::cerr << "logdump: --keepGoing can't be used with --follow.\n";
+        return -1;
     }
 
     std::vector<std::string> subdirs, logs;
@@ -292,11 +512,11 @@ int logdump::execute()
     }
     else
     {
-        mx_error_check_rv( mx::ioutils::getFileNames( subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ), -1 );
+        mx_error_check_rv(mx::ioutils::getFileNames(subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ),-1);
 
         if( m_follow )
         {
-            mx_error_check_rv( mx::ioutils::getFileNames( logs, subdirs.back(), m_prefixes[0], "", m_ext ), -1 );
+            mx_error_check_rv( listLogFiles<verboseT>( logs, subdirs.back(), m_prefixes[0], m_ext ), -1 );
         }
         else
         {
@@ -304,7 +524,7 @@ int logdump::execute()
             {
                 // get subdir vectors one at a time and append to build the whole list
                 std::vector<std::string> tlogs;
-                mx_error_check_rv( mx::ioutils::getFileNames( tlogs, subdirs[d], m_prefixes[0], "", m_ext ), -1 );
+                mx_error_check_rv( listLogFiles<verboseT>( tlogs, subdirs[d], m_prefixes[0], m_ext ), -1 );
                 logs.insert( logs.end(), tlogs.begin(), tlogs.end() );
             }
         }
@@ -328,195 +548,321 @@ int logdump::execute()
 
     bool firstRun = true; // for only showing latest entries on first run when following.
 
+    bool anyDamaged = false; // with --keepGoing, whether any entry was damaged
+
+    std::vector<char> buff; // holds one entry at a time, reused
+
     for( size_t i = logs.size() - m_nfiles; i < logs.size(); ++i )
     {
         std::string fname = logs[i];
         FILE       *fin;
 
-        bufferPtrT head( (char *)::operator new( logHeader::maxHeadSize ) );
-
-        bufferPtrT logBuff;
+        // Each file is read by the version its extension names.
+        logVersionT version = logVersionForFile( fname );
 
         fin = fopen( fname.c_str(), "rb" );
 
-        if( fin == nullptr )
+        if( !fin )
         {
-            std::cerr << "Could not open log " << fname << '\n';
+            std::cerr << "logdump: could not open " << fname << "\n";
             return -1;
         }
 
+        //--> get size here!!
         off_t finSize = mx::ioutils::fileSize( fileno( fin ) );
 
         std::cerr << fname << "\n";
 
-        off_t totNrd    = 0;
-        bool  readError = false;
+        off_t pos = 0; // offset of the next entry
 
-        // Keep each partial header or payload until its remaining bytes arrive.
-        auto readBytes = [&]( char *destination, size_t wanted )
-        {
-            size_t received = 0;
-            int    check    = 0;
+        bool      havePrev = false; // whether an earlier entry in this file was good
+        timespecX prevTs;           // the time of that entry
 
-            while( received < wanted )
-            {
-                size_t nrd = fread( destination + received, sizeof( char ), wanted - received, fin );
-                received += nrd;
-                totNrd += nrd;
-
-                if( received == wanted )
-                {
-                    return true;
-                }
-
-                if( ferror( fin ) )
-                {
-                    std::cerr << "Error reading log " << fname << '\n';
-                    readError = true;
-                    return false;
-                }
-
-                if( !m_follow || i != logs.size() - 1 )
-                {
-                    return false;
-                }
-
-                firstRun = false;
-                std::this_thread::sleep_for( std::chrono::duration<unsigned long, std::milli>( m_pauseTime ) );
-                clearerr( fin );
-                ++check;
-
-                if( check >= m_fileCheckInterval && m_file.empty() )
-                {
-                    std::vector<std::string> discovered;
-
-                    if( mx::ioutils::getFileNames( subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ) !=
-                            mx::error_t::noerror ||
-                        subdirs.empty() ||
-                        mx::ioutils::getFileNames( discovered, subdirs.back(), m_prefixes[0], "", m_ext ) !=
-                            mx::error_t::noerror )
-                    {
-                        readError = true;
-                        return false;
-                    }
-
-                    for( const auto &path : discovered )
-                    {
-                        if( std::find( logs.begin(), logs.end(), path ) == logs.end() )
-                        {
-                            logs.push_back( path );
-                        }
-                    }
-
-                    check = 0;
-                }
-            }
-
-            return true;
-        };
-
-        size_t buffSz = 0;
+        std::map<eventCodeT, size_t> unknownTypes; // count of entries of each type this build doesn't know
 
         while( true )
         {
-            const off_t entryOffset = totNrd;
+            size_t     entrySize = 0;
+            readResult rr        = readEntry( entrySize, buff, fin, version );
 
-            if( !readBytes( head.get(), logHeader::minHeadSize ) )
+            if( rr != readResult::entry )
             {
-                break;
+                // If we're following and on the last log file, wait for more to show up.
+                if( m_follow == true && i == logs.size() - 1 )
+                {
+                    int  check   = 0;
+                    bool newFile = false;
+                    firstRun     = false; // from now on we show all logs
+
+                    // The file's size at the last search after an incomplete entry, or -1 if none yet.
+                    off_t sizeAtSearch = -1;
+
+                    while( rr != readResult::entry )
+                    {
+                        std::this_thread::sleep_for( std::chrono::duration<unsigned long, std::milli>( m_pauseTime ) );
+                        clearerr( fin );
+                        rr = readEntry( entrySize, buff, fin, version );
+                        if( rr == readResult::entry )
+                            break;
+
+                        ++check;
+                        if( check >= m_fileCheckInterval )
+                        {
+                            // An entry that remains incomplete may have a damaged length. If good entries follow
+                            // it, take it as confirmation of damaged length and stop.
+                            // Search once, then only when the file has grown.
+                            off_t sizeNow = mx::ioutils::fileSize( fileno( fin ) );
+                            if( rr == readResult::incomplete && sizeNow != sizeAtSearch )
+                            {
+                                sizeAtSearch = sizeNow;
+
+                                // Only a restart entry that ends before the current end of the file counts.
+                                bool   endsBeforeEOF = false;
+                                size_t restart =
+                                    findRestart( fin, version, pos, "structure", havePrev, prevTs, &endsBeforeEOF );
+                                fseeko( fin, pos, SEEK_SET );
+                                if( restart != entryNotFound && endsBeforeEOF )
+                                {
+                                    std::cerr << "Log " << fname << " failed verification at byte=" << pos
+                                              << " (reason: structure). File possibly corrupt.  Exiting." << std::endl;
+                                    fclose( fin );
+                                    return -1;
+                                }
+                            }
+
+                            // Not for a single file (-F).
+                            if( m_file.empty() )
+                            {
+                                // Add files not seen before in the newest sub-directory.
+                                std::vector<std::string> discovered;
+                                if( mx::ioutils::getFileNames( subdirs, m_dir + "/" + m_prefixes[0], "", "", "" ) !=
+                                        mx::error_t::noerror ||
+                                    subdirs.empty() ||
+                                    listLogFiles<verboseT>( discovered, subdirs.back(), m_prefixes[0], m_ext ) !=
+                                        mx::error_t::noerror )
+                                {
+                                    std::cerr << "logdump: could not search " << m_dir << "/" << m_prefixes[0]
+                                              << " for new log files\n";
+                                    fclose( fin );
+                                    return -1;
+                                }
+
+                                size_t old_logs_sz = logs.size();
+                                for( const auto &path : discovered )
+                                {
+                                    if( std::find( logs.begin(), logs.end(), path ) == logs.end() )
+                                    {
+                                        logs.push_back( path );
+                                    }
+                                }
+
+                                if( logs.size() > old_logs_sz )
+                                {
+                                    // new file(s) detected;
+                                    newFile = true;
+                                    break;
+                                }
+                            }
+                            check = 0;
+                        }
+                    }
+
+                    if( newFile )
+                    {
+                        // A newer file means this one is finished: read what remains.
+                        clearerr( fin );
+                        rr = readEntry( entrySize, buff, fin, version );
+                        if( rr != readResult::entry )
+                        {
+                            if( rr == readResult::incomplete )
+                            {
+                                std::cerr << "logdump: " << fname << ": incomplete final entry at byte=" << pos
+                                          << " (a newer file has started)\n";
+                            }
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    if( rr == readResult::incomplete )
+                    {
+                        // Either the file is still being written, or the length of this entry is damaged.
+                        // If good entries follow it take it as confirmation of damage.
+                        size_t restart = findRestart( fin, version, pos, "structure", havePrev, prevTs );
+                        if( restart == entryNotFound )
+                        {
+                            std::cerr << "logdump: " << fname << ": incomplete final entry at byte=" << pos
+                                      << " (the file may still be being written)\n";
+                            break;
+                        }
+
+                        if( !m_keepGoing )
+                        {
+                            std::cerr << "Log " << fname << " failed verification at byte=" << pos
+                                      << " (reason: structure). File possibly corrupt.  Exiting." << std::endl;
+                            fclose( fin );
+                            return -1;
+                        }
+
+                        anyDamaged = true;
+                        std::cerr << "Log " << fname << ": skipped damaged entry at byte=" << pos
+                                  << " (reason: structure); resumed at byte=" << pos + restart << "\n";
+                        pos += restart;
+                        fseeko( fin, pos, SEEK_SET );
+                        continue;
+                    }
+
+                    break;
+                }
             }
 
-            size_t extra = 0;
-
-            if( logHeader::msgLen0( head ) == logHeader::MAX_LEN0 - 1 )
+            // When starting to follow earlier entries (cutoff set at 512 bytes) are skipped unchecked.
+            // A damaged length in the skipped portion still offsets the position and is caught at the first 
+            // entry that is checked.
+            if( m_follow && firstRun && finSize > 512 && pos + static_cast<off_t>( entrySize ) < finSize - 512 )
             {
-                extra = sizeof( msgLen1T );
-            }
-            else if( logHeader::msgLen0( head ) == logHeader::MAX_LEN0 )
-            {
-                extra = sizeof( msgLen2T );
+                pos += entrySize;
+                continue;
             }
 
-            if( !readBytes( head.get() + logHeader::minHeadSize, extra ) )
+            parsedEntry entry = parseEntry( buff.data(), entrySize, version );
+
+            std::string reason = checkEntry( entry, havePrev, prevTs );
+
+            bool printIt = false;
+            if( reason == "" )
             {
-                break;
+                havePrev = true;
+                prevTs   = entry.ts;
+
+                printIt = ( entry.prio <= m_level );
+
+                if( printIt && m_codes.size() > 0 )
+                {
+                    bool found = false;
+                    for( size_t c = 0; c < m_codes.size(); ++c )
+                    {
+                        if( m_codes[c] == entry.eventCode )
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    printIt = found;
+                }
+
+                // The message check, for entries of known types that are to be printed.
+                if( printIt && logCodeValid( entry.eventCode ) &&
+                    !logVerify( entry.eventCode, entryMessage( entry ), entry.msgLen ) )
+                {
+                    reason = "message";
+                }
             }
 
-            logPrioT   lvl = logHeader::logLevel( head );
-            eventCodeT ec  = logHeader::eventCode( head );
-            msgLenT    len = logHeader::msgLen( head );
-
-            size_t hSz = logHeader::headerSize( head );
-
-            if( len > std::numeric_limits<size_t>::max() - hSz )
+            if( reason != "" )
             {
-                fclose( fin );
-                std::cerr << "Log " << fname << " has an invalid length at byte=" << entryOffset << '\n';
-                return -1;
+                bool decoded = ( entry.status == entryStatus::checksumOk || entry.status == entryStatus::noChecksum ||
+                                 entry.status == entryStatus::checksumMismatch );
+
+                if( !m_keepGoing )
+                {
+                    std::cerr << "Log " << fname << " failed verification";
+                    if( decoded )
+                    {
+                        std::cerr << " on code=" << entry.eventCode;
+                    }
+                    std::cerr << " at byte=" << pos << " (reason: " << reason << "). File possibly corrupt.  Exiting."
+                              << std::endl;
+                    fclose( fin );
+                    return -1;
+                }
+
+                anyDamaged = true;
+
+                size_t restart = findRestart( fin, version, pos, reason, havePrev, prevTs );
+
+                std::cerr << "Log " << fname << ": skipped damaged entry";
+                if( decoded )
+                {
+                    std::cerr << " (code=" << entry.eventCode << ")";
+                }
+                std::cerr << " at byte=" << pos << " (reason: " << reason << ")";
+
+                if( restart == entryNotFound )
+                {
+                    std::cerr << "; no further good entry in this file\n";
+                    break;
+                }
+
+                std::cerr << "; resumed at byte=" << pos + restart << "\n";
+                pos += restart;
+                fseeko( fin, pos, SEEK_SET );
+                continue;
             }
 
-            if( hSz + len > buffSz )
-            {
-                buffSz  = hSz + len;
-                logBuff = bufferPtrT( (char *)::operator new( buffSz ) );
-            }
+            pos += entrySize;
 
-            memcpy( logBuff.get(), head.get(), hSz );
-
-            if( !readBytes( logBuff.get() + hSz, len ) )
-            {
-                break;
-            }
-
-            // Consume filtered records completely so a partial append cannot move past the writer.
-            if( lvl > m_level ||
-                ( !m_codes.empty() && std::find( m_codes.begin(), m_codes.end(), ec ) == m_codes.end() ) )
+            if( !printIt )
             {
                 continue;
             }
 
-            if( m_follow && firstRun && finSize > 512 && totNrd < finSize - 512 )
+            if( !logCodeValid( entry.eventCode ) )
             {
-                // firstRun = false;
-                continue;
-            }
+                ++unknownTypes[entry.eventCode];
 
-            if( !logVerify( ec, logBuff, len ) )
-            {
-                std::cerr << "Log " << fname << " failed verification on code=" << ec << " at byte=" << entryOffset
-                          << ". File possibly corrupt.  Exiting." << std::endl;
-                fclose( fin );
-                return -1;
+                // Not included in JSON, since placeholder has no data.
+                if( m_jsonMode )
+                {
+                    continue;
+                }
             }
 
             if( m_jsonMode )
             {
-                printLogJson( len, logBuff );
+                printLogJson( entry );
             }
             else
             {
-                printLogBuff( lvl, ec, len, logBuff );
+                printLogBuff( entry );
+            }
+        }
+
+        for( const auto &code : unknownTypes )
+        {
+            std::cerr << "logdump: " << fname << ": " << code.second << " entries of log type " << code.first
+                      << ", which this build doesn't know, ";
+            if( m_jsonMode )
+            {
+                std::cerr << "were left out of the JSON output\n";
+            }
+            else
+            {
+                std::cerr << "were printed without their contents\n";
             }
         }
 
         fclose( fin );
+    }
 
-        if( readError )
-        {
-            return -1;
-        }
+    if( anyDamaged )
+    {
+        return -1;
     }
 
     return 0;
 }
 
-inline void logdump::printLogBuff( const logPrioT &lvl, const eventCodeT &ec, const msgLenT &len, bufferPtrT &logBuff )
+inline void logdump::printLogBuff( const parsedEntry &entry )
 {
-    static_cast<void>( len ); // be unused
+    logPrioT lvl = entry.prio;
+    eventCodeT ec  = entry.eventCode;
 
     if( ec == eventCodes::GIT_STATE )
     {
-        if( git_state::repoName( logHeader::messageBuffer( logBuff ) ) == "MagAOX" )
+        if( git_state::repoName( entryMessage( entry ) ) == "MagAOX" )
         {
             for( int i = 0; i < 80; ++i )
             {
@@ -564,16 +910,24 @@ inline void logdump::printLogBuff( const logPrioT &lvl, const eventCodeT &ec, co
         }
     }
 
-    logStdFormat( std::cout, logBuff );
+    if( logCodeValid( ec ) )
+    {
+        logStdFormat( std::cout, entry );
+    }
+    else
+    {
+        // Keep usual prefix.
+        timespecX ts = entry.ts;
+        std::cout << ts.ISO8601DateTimeStrX() << " " << priorityString( lvl ) << " Unknown log type: " << ec;
+    }
 
     std::cout << "\033[0m";
     std::cout << std::endl;
 }
 
-inline void logdump::printLogJson( const msgLenT &len, bufferPtrT &logBuff )
+inline void logdump::printLogJson( const parsedEntry &entry )
 {
-    static_cast<void>( len ); // be unused
-    logJsonFormat( std::cout, logBuff );
+    logJsonFormat( std::cout, entry );
     std::cout << std::endl;
 }
 
@@ -582,40 +936,38 @@ int logdump::gettimes( std::vector<std::string> &logs )
     for( size_t i = logs.size() - m_nfiles; i < logs.size(); ++i )
     {
         const std::string &fname = logs[i];
-        FILE              *fin   = fopen( fname.c_str(), "rb" );
+
+        // Files are read by the version indicated by their extension.
+        logVersionT version = logVersionForFile( fname );
+        size_t      minHead = entryMinHeadSize( version );
+
+        FILE *fin = fopen( fname.c_str(), "rb" );
 
         if( fin == nullptr )
         {
-            std::cerr << "Could not open log " << fname << '\n';
+            std::cerr << "logdump: could not open " << fname << "\n";
             return -1;
         }
 
-        bufferPtrT  head( (char *)::operator new( logHeader::maxHeadSize ) );
-        const off_t finSize = mx::ioutils::fileSize( fileno( fin ) );
-        timespecX   first, last;
-        uint32_t    nRecords  = 0;
-        bool        readError = false;
+        std::vector<char> head( logHeaderV2::maxHeadSize ); // big enough for a header of either version
+        const off_t       finSize = mx::ioutils::fileSize( fileno( fin ) );
+        timespecX         first, last;
+        uint32_t          nRecords  = 0;
+        bool              readError = false;
 
-        while( fread( head.get(), sizeof( char ), logHeader::minHeadSize, fin ) == logHeader::minHeadSize )
+        // Only complete entries count: stop at a header or message that the end of the file cuts short.
+        while( fread( head.data(), sizeof( char ), minHead, fin ) == minHead )
         {
-            size_t extra = 0;
+            size_t hSz = entryHeaderSize( head.data(), version );
 
-            if( logHeader::msgLen0( head ) == logHeader::MAX_LEN0 - 1 )
-            {
-                extra = sizeof( msgLen1T );
-            }
-            else if( logHeader::msgLen0( head ) == logHeader::MAX_LEN0 )
-            {
-                extra = sizeof( msgLen2T );
-            }
-
-            if( fread( head.get() + logHeader::minHeadSize, sizeof( char ), extra, fin ) != extra )
+            if( hSz > minHead && fread( head.data() + minHead, sizeof( char ), hSz - minHead, fin ) != hSz - minHead )
             {
                 break;
             }
 
-            msgLenT len      = logHeader::msgLen( head );
-            off_t   position = ftello( fin );
+            // The rest of the entry: the message, and the checksum for v2.
+            size_t rest     = entryTotalSize( head.data(), version ) - hSz;
+            off_t  position = ftello( fin );
 
             if( position < 0 )
             {
@@ -623,18 +975,19 @@ int logdump::gettimes( std::vector<std::string> &logs )
                 break;
             }
 
-            if( position > finSize || len > static_cast<uint64_t>( finSize - position ) )
+            if( position > finSize || rest > static_cast<uint64_t>( finSize - position ) )
             {
                 break;
             }
 
-            if( fseeko( fin, len, SEEK_CUR ) != 0 )
+            if( fseeko( fin, static_cast<off_t>( rest ), SEEK_CUR ) != 0 )
             {
                 readError = true;
                 break;
             }
 
-            last = logHeader::timespec( head );
+            last = ( version == logVersion2 ) ? logHeaderV2::timespec( head.data() )
+                                              : logHeaderV1::timespec( head.data() );
 
             if( nRecords == 0 )
             {
@@ -649,7 +1002,7 @@ int logdump::gettimes( std::vector<std::string> &logs )
 
         if( readError )
         {
-            std::cerr << "Error reading log " << fname << '\n';
+            std::cerr << "logdump: error reading " << fname << "\n";
             return -1;
         }
 

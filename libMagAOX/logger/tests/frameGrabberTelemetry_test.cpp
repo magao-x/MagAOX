@@ -7,6 +7,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "../generated/logVerify.hpp"
 
 namespace libXWCTest
 {
@@ -256,8 +257,11 @@ TEST_CASE( "Frame grabber stage telemetry preserves independent populations", "[
     const auto              summary = sampleSummary();
     telem_fgstage::messageT input( summary );
     auto                    buffer = envelope( input );
-    REQUIRE( telem_fgstage::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) );
+    REQUIRE( telem_fgstage::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_fgstage::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( eventCodeName( telem_fgstage::eventCode ) == "telem_fgstage" );
     auto       *payload = input.builder.GetBufferPointer();
     const auto *record  = GetTelem_fgstage_fb( payload );
@@ -432,7 +436,9 @@ TEST_CASE( "Frame grabber telemetry preserves unavailable and ambiguous populati
         summary.state = state;
         telem_fgstage::messageT input( summary );
         auto                    buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_fgstage::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         REQUIRE( mx::math::isNan( project<double>( "rearm_mean", input.builder.GetBufferPointer() ) ) );
         REQUIRE( project<uint64_t>( "rearm_count", input.builder.GetBufferPointer() ) == 0 );
     }
@@ -453,7 +459,9 @@ TEST_CASE( "Frame grabber telemetry preserves unavailable and ambiguous populati
     summary.metrics[size_t( fgTiming::Metric::writeBracket )] = { 1, 80e-6, 0, 80e-6, 80e-6, 0, false };
     telem_fgstage::messageT input( summary );
     auto                    buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_fgstage::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto *payload = input.builder.GetBufferPointer();
     REQUIRE( project<double>( "writeBracket_mean", payload ) == 80e-6 );
     REQUIRE( mx::math::isNan( project<double>( "writeBracket_stddev", payload ) ) );
@@ -557,16 +565,20 @@ TEST_CASE( "Frame grabber telemetry rejects malformed snapshot populations", "[f
 
         telem_fgstage::messageT input( summary );
         auto                    buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_fgstage::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     telem_fgstage::messageT input( sampleSummary() );
     auto                    buffer = envelope( input );
-    REQUIRE_FALSE( telem_fgstage::verify( buffer, 1 ) );
+    REQUIRE_FALSE( telem_fgstage::verify( flatlogs::logHeader::messageBuffer( buffer ), 1 ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_fgstage::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
     flatlogs::bufferPtrT absent;
-    REQUIRE_FALSE( telem_fgstage::verify( absent, 0 ) );
+    REQUIRE_FALSE( telem_fgstage::verify( nullptr, 0 ) );
 }
 
 /// Resolve metrics by stable IDs after reordering and reject duplicate, unknown or incomplete metric sets.
@@ -603,7 +615,9 @@ TEST_CASE( "Frame grabber telemetry validates stable metric identities", "[frame
         telem_fgstage::messageT input( summary );
         replaceRows( input, summary, identifiers );
         auto buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) == ( variant == 0 ) );
+        REQUIRE( logVerify( telem_fgstage::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) == ( variant == 0 ) );
 
         if( variant == 0 )
         {
@@ -632,7 +646,9 @@ TEST_CASE( "Frame grabber telemetry reads legacy metric sets", "[frameGrabberTel
     telem_fgstage::messageT message( summary );
     replaceRows( message, summary, identifiers );
     auto buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_fgstage::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_fgstage::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto *payload = message.builder.GetBufferPointer();
     REQUIRE( GetTelem_fgstage_fb( payload )->metrics()->size() == 16 );
     REQUIRE( project<double>( "rearm_mean", payload ) == summary.metrics[6].mean );
@@ -661,7 +677,9 @@ TEST_CASE( "Frame grabber telemetry reads legacy metric sets", "[frameGrabberTel
     flatbuffers::WriteScalar<flatbuffers::uoffset_t>(
         const_cast<void *>( static_cast<const void *>( record->late_change() ) ), 16 );
     auto inconsistentBuffer = envelope( inconsistent );
-    REQUIRE_FALSE( verifyLogEntry( telem_fgstage::eventCode, inconsistentBuffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_fgstage::eventCode,
+                              flatlogs::logHeader::messageBuffer( inconsistentBuffer.get() ),
+                              flatlogs::logHeader::msgLen( inconsistentBuffer.get() ) ) );
 }
 
 } // namespace frameGrabberTelemetryTest
