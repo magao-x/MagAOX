@@ -17,10 +17,8 @@ from ..core import (
 
 def generate_path_rewrites():
     return [
-        PathRewriteConfig(hostname='exao2', from_path='/opt/MagAOX/calib', to_path='/srv/rtc/calib'),
-        PathRewriteConfig(hostname='exao2', from_path='/opt/MagAOX', to_path='/srv/rtc/data'),
-        PathRewriteConfig(hostname='exao3', from_path='/opt/MagAOX/calib', to_path='/srv/icc/calib'),
-        PathRewriteConfig(hostname='exao3', from_path='/opt/MagAOX', to_path='/srv/icc/data'),
+        PathRewriteConfig(hostname='exao2', from_path='/opt/MagAOX', to_path='/srv/rtc/opt/MagAOX'),
+        PathRewriteConfig(hostname='exao3', from_path='/opt/MagAOX', to_path='/srv/icc/opt/MagAOX'),
     ]
 
 @xconf.config
