@@ -48,6 +48,7 @@ class Backfill(BaseDbCommand):
     parallel_jobs : int = xconf.field(default=10, help="Number of parallel workers to process individual .bintel files")
     batch_size : int = xconf.field(default=ingest.INGEST_IDENTIFY_FILES_BATCH_SIZE, help="Number of files to inventory per database transaction before enqueueing their ingest")
     limit : typing.Optional[int] = xconf.field(default=None, help="Exit after processing the first N files (for testing)")
+    refresh_inventory : bool = xconf.field(default=False, help="Update the modification time and size of every file on disk in file_origins, not just add new files")
 
     def _connection(self, conn_name) -> psycopg.Connection:
         '''Return this worker thread's connection to ``conn_name``, connecting on first use'''
@@ -185,6 +186,7 @@ class Backfill(BaseDbCommand):
                     self.ignore_patterns.files,
                     self.ignore_patterns.directories,
                     self.batch_size,
+                    refresh=self.refresh_inventory,
                 )
                 for batch in batches:
                     n_scanned += len(batch)
