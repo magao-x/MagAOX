@@ -1,0 +1,295 @@
+.TH GUIMAGIC 1 "November 2026" "GUImagic 0.1.0" "User Commands"
+.SH "NAME"
+.PP
+guimagic \- manage MagAO\-X GUI windows and desktop layouts
+.SH "SYNOPSIS"
+.PP
+guimagic [GLOBAL OPTIONS] COMMAND [ARGS]
+.SH "DESCRIPTION"
+.PP
+GUImagic manages the launching, positioning, visibility, and registration of MagAO\-X instrument GUIs on Linux desktops.
+.PP
+It supports KDE Wayland and X11, with persistent JSON configuration, GUI matching rules, groups, and optional interactive selectors.
+.PP
+show launches missing applications and restores their saved layout. arrange only positions windows that are already open.
+.SH "COMMANDS"
+.TP
+.B init [\-c FILE]
+Install the bundled AOC configuration, Konsole layouts and toolbar stylesheets.
+Use \-c FILE to copy another source config. Launch and matching paths are
+rewritten to the installed assets beside the destination config. If that
+directory exists, ask before overwriting; replaced files get .bak backups.
+Unrelated files are preserved. Does not launch GUI applications.
+.TP
+.B add
+Select and register an open window after reviewing its matching rule, launch command, and geometry. \-\-active registers the previously focused window.
+.TP
+.B discover
+Automatically register recognized open MagAO\-X GUIs not already in the catalog. Supports \-\-dry\-run and \-\-group GROUP. Does not launch or move windows.
+.TP
+.B arrange [GROUP]
+Restore saved geometry for open registered GUIs, optionally restricted to a group.
+.TP
+.B show [GROUP|GUI]
+Launch missing GUIs, restore geometry, unminimize, and raise windows. Accepts a group, GUI ID, or exact display name. Use gui:ID or group:ID to resolve ambiguity.
+.TP
+.B show \-\-select
+Select a group interactively and restore its layout.
+.TP
+.B hide GROUP
+Minimize all windows belonging to a group without terminating applications.
+.TP
+.B toggle GROUP
+Hide the group if the focused window belongs to it; otherwise show and raise the group.
+.TP
+.B save [GUI_ID]
+Save current geometry for open registered GUIs, or one specified GUI.
+.TP
+.B save \-\-active
+Save the previously focused registered window's geometry.
+.TP
+.B list
+List registered GUIs and groups. Does not require a desktop connection.
+.TP
+.B group ID GUI_ID ...
+Create a group from registered GUI IDs. Does not overwrite existing groups.
+.TP
+.B migrate
+Convert eligible entries to command matching using their launch arguments.
+Review changes with migrate \-\-dry\-run before replacing custom match rules.
+.TP
+.B menu
+Open the interactive action menu.
+.TP
+.B close [GROUP]
+Request normal closure of registered windows, either all or a specified group. Does not kill processes.
+.SH "OPTIONS"
+.TP
+.B \-c FILE, \-\-from\-config FILE
+Source configuration to copy with init only; defaults to the bundled AOC config.
+This differs from \-\-config, which selects the destination.
+.TP
+.B \-\-dry\-run
+Preview the operation without writing configuration, backup, lock, or log files, or performing window actions. Available for all commands.
+.TP
+.B \-\-config PATH
+Use an alternative JSON configuration file. For init this is the destination;
+layouts and stylesheets are installed beside it.
+.TP
+.B \-\-backend BACKEND
+Select the window\-management backend for initial setup or explicit backend selection.
+.TP
+.B \-\-group GROUP
+Assign newly registered or discovered GUIs to a group.
+.TP
+.B \-\-active
+Operate on the previously focused window where supported.
+.TP
+.B \-\-id ID
+Override the generated GUI ID during registration.
+.TP
+.B \-\-name NAME
+Set the GUI display name with add or the group display name with group.
+.TP
+.B \-\-select
+Open an interactive group selector.
+.TP
+.B \-\-selector MODE
+Select the interface: auto, kdialog, rofi, or terminal.
+.TP
+.B \-\-verbose
+Print additional diagnostic information.
+.TP
+.B \-\-timeout SECONDS
+Set the window placement timeout (default: 15 seconds).
+.TP
+.B \-\-version
+Print the build identifier and absolute script path.
+.SH "WINDOW MANAGEMENT"
+.PP
+GUImagic maintains one saved rectangle per logical GUI on each computer. Matching duplicate windows are managed together.
+.PP
+show launches missing applications, restores geometry, unminimizes, and raises windows.
+arrange only restores geometry for existing windows.
+hide minimizes windows without terminating applications.
+toggle switches visibility based on the focused window.
+save updates geometry only; launch commands, names, matching rules, and group membership remain unchanged.
+close sends normal close requests and never kills processes.
+.PP
+Closed GUIs remain in the catalog with their previous geometry.
+.PP
+Groups may overlap. Hiding a shared GUI in one group also hides it in other groups.
+.SH "WINDOW MATCHING"
+.PP
+GUI entries are matched using command\-line argv[0], process arguments, window classes, and title regular expressions. Command identity comes from /proc/PID/cmdline, not /proc/PID/exe.
+.PP
+Positive matching fields are combined with AND. Exclusion rules reject matching windows.
+.PP
+At least an executable or window class is required; title\-only matching is not supported.
+.PP
+Command matching requires readable local process metadata. When that metadata is unavailable, class and narrow title\-based matching can be used instead.
+.PP
+Overlapping GUI definitions that match the same window are reported as ambiguous before operations proceed.
+.PP
+Konsole commands using \-\-layout FILE or \-\-tabs\-from\-file FILE
+are captured and matched by their normalized layout path and arguments.
+Changing tab titles does not affect these rules. Captured commands add
+\-\-separate; matching ignores \-\-separate, \-\-nofork and stylesheet
+options before \-e. Child command arguments remain significant. Other Konsole windows,
+including \-\-new\-tab commands, retain title/class matching.
+.PP
+Discover recognizes the xctrl, cacao\-icc, cacao\-rtc and cursesINDI
+instrument layout filenames. Use add for other layouts.
+Init installs the four instrument layouts and three toolbar stylesheets.
+The default AOC config uses indigo for ICC, muted light red for RTC and green
+for AOC/xctrl. cursesINDI keeps its existing appearance.
+Reopen terminals launched from old layout paths after initializing, because
+layout paths remain part of matching.
+.SH "CONFIGURATION"
+.PP
+Default configuration:
+.PP
+~/.config/guimagic/config.json
+.PP
+The bundled AOC config uses KDE Wayland and paths under /home/xsup.
+Some Konsole layouts connect to icc and rtc over SSH when launched.
+Review the commands and paths before using show on another machine.
+.PP
+The XDG_CONFIG_HOME environment variable is respected. Configuration can also be selected using \-\-config or GUIMAGIC_CONFIG.
+.PP
+Configuration contains GUI entries, groups, matching rules, launch commands, working directories, and saved geometry.
+.PP
+For init with a custom source config, referenced Konsole layouts and stylesheets
+may be beside the source JSON, use existing paths, or refer to bundled files
+by filename. Missing files and filename conflicts are rejected before writing.
+Commands inside layout files and machine-specific working directories are
+preserved. Dry-run does not prompt or write files.
+.PP
+Launch commands are argument arrays and are never automatically executed through a shell. An empty command indicates a placement\-only entry.
+.PP
+Existing configuration files are backed up as .bak before modification.
+.SH "SELECTORS"
+.PP
+Optional selectors:
+.PP
+kdialog \- native KDE dialogs.
+rofi \- themed selection menus.
+terminal \- numbered terminal selection.
+.PP
+Automatic selection prefers KDialog on KDE, then rofi, then terminal input.
+.SH "FILES"
+.TP
+.B ~/.config/guimagic/config.json
+Default GUI catalog and layout configuration.
+.TP
+.B ~/.local/state/guimagic/
+Per\-GUI operation logs.
+.TP
+.B ~/.config/guimagic/*\-konsole\-layout.json, ~/.config/guimagic/xctrl\-konsole\-layout.txt
+Installed Konsole layouts.
+.TP
+.B ~/.config/guimagic/icc.qss, ~/.config/guimagic/rtc.qss, ~/.config/guimagic/xctrl.qss
+Installed toolbar stylesheets.
+.TP
+.B configs/AOC_config.json
+Bundled source template used by init. Assets are also included in pip installations.
+.SH REQUIREMENTS
+Linux and Python 3.9+.
+KDE Wayland: kdotool 0.2.3 or newer
+X11: xdotool and xprop; wmctrl additionally required for close operations.
+Optional: KDialog or rofi.
+.PP
+No third\-party Python packages are required.
+.SH "LIMITATIONS"
+.PP
+GUImagic manages window geometry and minimization, not maximization, tiling, monitor arrangements, or virtual desktops.
+.PP
+Window managers and application rules may constrain requested geometry.
+.PP
+Window actions and geometry saving share an operation lock. A second such operation is rejected while one is running. Configuration writes use a separate lock.
+.PP
+close requests normal application closure. Applications may refuse or display confirmation dialogs.
+.SH "EXAMPLES"
+.PP
+Install the default AOC configuration:
+.nf
+guimagic init
+.fi
+.PP
+Install another configuration:
+.nf
+guimagic init \-c /path/to/custom.json
+.fi
+.PP
+Preview initialization:
+.nf
+guimagic init \-\-dry\-run
+.fi
+.PP
+Register an open window:
+.nf
+guimagic add
+.fi
+.PP
+Discover recognized open GUIs:
+.nf
+guimagic discover \-\-group observing
+.fi
+.PP
+Preview discovery:
+.nf
+guimagic discover \-\-dry\-run
+.fi
+.PP
+Restore all windows:
+.nf
+guimagic show
+.fi
+.PP
+Restore one group:
+.nf
+guimagic show flowfs
+.fi
+.PP
+Restore one GUI:
+.nf
+guimagic show camwfs
+.fi
+.PP
+Arrange existing windows:
+.nf
+guimagic arrange
+.fi
+.PP
+Hide a group:
+.nf
+guimagic hide flowfs
+.fi
+.PP
+Toggle a group:
+.nf
+guimagic toggle flowfs
+.fi
+.PP
+Save all positions:
+.nf
+guimagic save
+.fi
+.PP
+Save the focused GUI:
+.nf
+guimagic save \-\-active
+.fi
+.PP
+Preview an operation:
+.nf
+guimagic show \-\-dry\-run
+.fi
+.PP
+Open the KDE group selector:
+.nf
+guimagic show \-\-select \-\-selector kdialog
+.fi
+.SH "AUTHORS"
+.PP
+Matthijs Mars

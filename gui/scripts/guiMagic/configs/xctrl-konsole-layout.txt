@@ -1,0 +1,3 @@
+title: AOC;; workdir: /home/xsup/;; profile: default;; command: /usr/sbin/bash
+title: RTC;; workdir: /home/xsup;; profile: default;; command: ssh rtc
+title: ICC;; workdir: /home/xsup;; profile: default;; command: ssh icc
