@@ -1,0 +1,4 @@
+QToolBar { background: #E7B8B8; color: #352525; }
+QToolBar QToolButton { background: transparent; color: #352525; }
+QToolBar QToolButton:hover { background: #DDA3A3; }
+QToolBar QToolButton:pressed { background: #DDA3A3; }

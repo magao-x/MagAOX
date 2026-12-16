@@ -1,0 +1,19 @@
+{
+    "Orientation": "Vertical",
+    "Widgets": [
+        {
+            "Columns": 144,
+            "Command": "cursesINDI",
+            "Lines": 26,
+            "SessionRestoreId": 0,
+            "WorkingDirectory": "/home/xsup"
+        },
+        {
+            "Columns": 144,
+            "Command": "tail -f /tmp/cursesINDI_logs.txt",
+            "Lines": 25,
+            "SessionRestoreId": 0,
+            "WorkingDirectory": "/home/xsup"
+        }
+    ]
+}
