@@ -1027,9 +1027,10 @@ inline int xrif2fits::execute()
     // Only decompressing the number of files needed, and only copying the number of frames needed
     for( size_t n = 0; n < m_files.size(); ++n )
     {
-
         if( g_timeToDie == true )
+        {
             break; // check before going on
+        }
 
         if( !m_noHeader )
         {
@@ -1182,7 +1183,9 @@ inline int xrif2fits::execute()
         fclose( fp_xrif );
 
         if( g_timeToDie == true )
+        {
             break; // check after the long read.
+        }
 
         if( !m_metaOnly )
         {
@@ -1436,7 +1439,9 @@ inline mx::error_t xrif2fits::prepareFiles()
             try
             {
                 if( m_dir[m_dir.size() - 1] != '/' )
+                {
                     m_dir += '/';
+                }
 
                 for( size_t n = 0; n < m_files.size(); ++n )
                 {

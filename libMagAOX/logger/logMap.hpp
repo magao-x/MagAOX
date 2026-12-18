@@ -997,25 +997,34 @@ int logMap<verboseT>::loadFiles( const std::string &appName, const flatlogs::tim
 #endif
 
             auto last = m_appToFileMap[appName].begin();
+
             while( last->timestamp() < m_appToBufferMap[appName].m_startTime )
             {
                 ++last;
+
                 if( last == m_appToFileMap[appName].end() )
+                {
                     break;
+                }
             }
+
             // Now last is the last file to open in the for loop sense.
             auto first = last;
 
             while( first->timestamp() > startTime )
             {
                 --first;
+
                 if( first == m_appToFileMap[appName].begin() )
+                {
                     break;
+                }
             }
 
             // Now open each of these files, in reverse
             --last;
             --first;
+
             for( auto it = last; it != first; --it )
             {
                 DEBUG_CRUMB( "loadFiles append backward app=" + appName + " file=" + it->fullName() +
@@ -1034,16 +1043,24 @@ int logMap<verboseT>::loadFiles( const std::string &appName, const flatlogs::tim
             while( first->timestamp() > m_appToBufferMap[appName].m_endTime )
             {
                 --first;
+
                 if( first == m_appToFileMap[appName].begin() )
+                {
                     break;
+                }
             }
+
             ++first;
             auto last = first;
+
             while( last->timestamp() < startTime )
             {
                 ++last;
+
                 if( last == m_appToFileMap[appName].end() )
+                {
                     break;
+                }
             }
 
             // Now open each of these files
@@ -1054,6 +1071,7 @@ int logMap<verboseT>::loadFiles( const std::string &appName, const flatlogs::tim
                 m_appToBufferMap[appName].m_reportPrefix = m_reportPrefix;
                 m_appToBufferMap[appName].loadFile( *it );
             }
+
             return 0;
         }
     }
