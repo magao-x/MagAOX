@@ -15,6 +15,7 @@ xrif2fits - convert MagAO-X `.xrif` image archives to FITS images or cubes.
 xrif2fits [options]
 xrif2fits -f file.xrif -D output-dir -t telemetry-dir[,telemetry-dir...] -l log-dir[,log-dir...]
 xrif2fits -d input-dir -D output-dir -O
+xrif2fits --flat -d rawimages/camsci1 -t telem -l logs -D output-dir
 ```
 
 # DESCRIPTION
@@ -43,6 +44,7 @@ before FITS files are written.
 | | `--header.camera` | `header.camera` | string | Header configuration file.  Overrides the default selected from `camera`. |
 | `-N` | `--noHeader` | `noHeader` | bool | Do not generate camera metadata headers. |
 | `-d` | `--dir` | `dir` | string | Directory to search for input `.xrif` files, or directory prepended to names supplied with `-f`. |
+| | `--flat` | `flat` | bool | Read telemetry and logs directly from each device directory. Default is `false`. |
 | `-f` | `--files` | `files` | vector string | Input file or files.  If omitted, all `.xrif` files in `dir` are used. |
 | `-D` | `--outDir` | `outDir` | string | Output directory.  Default is `./fits/`. |
 | `-O` | `--overwrite` | `overwrite` | bool | Allow use of an existing output directory. |
@@ -62,6 +64,25 @@ before FITS files are written.
 Input files must use the standard MagAO-X filename convention so the camera name
 and archive timestamp can be parsed.  All input files in one run must be from the
 same camera.
+
+## Directory layout
+
+Point `-d` at the directory containing the `.xrif` files. The converter reads that
+directory directly. For `-t` and `-l`, supply the roots containing the device
+directories. The table shows the paths for `camsci1` with `-t telem -l logs`.
+
+| Input | Default | With `--flat` |
+| --- | --- | --- |
+| Images (`-d`) | `rawimages/camsci1/YYYY_MM_DD/` | `rawimages/camsci1/` |
+| Telemetry | `telem/camsci1/YYYY_MM_DD/*.bintel` | `telem/camsci1/*.bintel` |
+| Logs | `logs/camsci1/YYYY_MM_DD/*.binlog` | `logs/camsci1/*.binlog` |
+
+Use `--flat` or set `flat = true` in the config file for older archives.
+The setting applies to all telemetry and log roots and all devices listed in
+the camera header. Flat lookup skips dated subdirectories. Both layouts use
+the same timestamps and metadata gap checks.
+
+## Output files
 
 In normal mode, output filenames are based on the frame acquisition timestamp:
 
@@ -258,6 +279,12 @@ Convert every `.xrif` file in a directory:
 
 ```
 xrif2fits -O -d /srv/icc/opt/MagAOX/rawimages/camsci1/2026_05_11 -D ./fits
+```
+
+Convert an older archive with images, telemetry and logs in flat device directories.
+
+```
+xrif2fits --flat -d /data/rawimages/camsci1 -t /data/telem -l /data/logs -D ./fits
 ```
 
 Run in strict mode:

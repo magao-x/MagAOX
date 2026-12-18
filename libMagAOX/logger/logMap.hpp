@@ -1,6 +1,5 @@
 /** \file logMap.hpp
- * \brief Declares and defines the logMap class and related classes.
- * \author Jared R. Males (jaredmales@gmail.com)
+ * \brief Index device log and telemetry files and look up records by time and event code.
  *
  * \ingroup logger_files
  *
@@ -158,7 +157,7 @@ namespace XWCTEST_NAMESPACE
 {
 #endif
 
-/// Structure to hold a log file in memory, tracking when a new file needs to be opened.
+/// Hold loaded log records, their time coverage, and their source file ranges.
 struct logInMemory
 {
     typedef XWC_DEFAULT_VERBOSITY verboseT;
@@ -192,7 +191,7 @@ struct logInMemory
     size_t sourceOffset( char *log /**< [in] pointer to a log entry in m_memory */ ) const;
 };
 
-/// Map of log entries by application name, mapping both to files and to loaded buffers.
+/// Index available files and loaded records by application name.
 template <class verboseT = XWC_DEFAULT_VERBOSITY>
 struct logMap
 {
@@ -206,7 +205,7 @@ struct logMap
     /// The app-name to buffer map type, for looking up the currently loaded logs for a given app.
     typedef std::map<std::string, logInMemory> appToBufferMapT;
 
-    int m_searchDaySpan{ 100 }; ///< Maximum number of days to search for files in the past/future.
+    int m_searchDaySpan{ 100 }; ///< Days to search on either side, including the respective archive day.
 
     appToFileMapT m_appToFileMap; ///< Available log files grouped by app/device name.
 
@@ -220,19 +219,14 @@ struct logMap
     /// Get the number of recoverable errors encountered in loaded logs.
     size_t recoverableErrors() const;
 
-    /// Add a list of files to the file map
-    /** This is a worker function for loadAppToFileMap
-     *
-     * \returns mx::error_t::noerror on success
-     * \returns mx::error_t::std_exception if a std::exception is thrown
+    /// Add valid filenames for one device from a range of candidates.
+    /** \returns mx::error_t::noerror on success
+     * \returns mx::error_t::std_exception on a standard exception other than allocation failure
      */
-    mx::error_t addFileListToFileMap( const std::string              &dev,   /**< [in] the device name to add*/
-                                      const std::vector<std::string> &flist, /**< [in] the file list from which to
-                                                                                       add files*/
-                                      size_t n0,                             /**< [in] the first entry in the file list
-                                                                                       to add*/
-                                      size_t nf                              /**< [in] one past the last entry in the
-                                                                                       file list to add, e.g. flist.size()*/
+    mx::error_t addFileListToFileMap( const std::string              &dev,   /**< [in] device name */
+                                      const std::vector<std::string> &flist, /**< [in] candidate paths */
+                                      size_t                          n0,    /**< [in] first candidate index */
+                                      size_t                          nf     /**< [in] one past the last index */
     );
 
     /// Map the device files that bracket an archive interval.
@@ -249,20 +243,20 @@ struct logMap
                                   bool                flat = false /**< [in] skip the YYYY_MM_DD directory level */
     );
 
-    /// Get the log for an event code which is the first prior to the supplied time
-    int getPriorLog( char                      *&logBefore, ///< [out] pointer to the first byte of the prior log entry
-                     const std::string          &appName,   ///< [in] the name of the app specifying which log to search
-                     const flatlogs::eventCodeT &ev,        ///< [in] the event code to search for
-                     const flatlogs::timespecX  &ts,        ///< [in] the timestamp to be prior to
-                     char                       *hint = 0   /**< [in] [optional] a hint specifying
-                                                                      where to start searching.  If null
-                                                                      search starts at beginning.*/
+    /// Find the last matching event at or before a timestamp.
+    /** \returns 0 if found or -1 if no matching record is available. */
+    int getPriorLog( char                      *&logBefore, /**< [out] matching entry in the loaded buffer */
+                     const std::string          &appName,   /**< [in] application to search */
+                     const flatlogs::eventCodeT &ev,        /**< [in] requested event code */
+                     const flatlogs::timespecX  &ts,        /**< [in] latest acceptable timestamp */
+                     char                       *hint = 0   /**< [in] optional search hint, currently unused */
     );
 
-    /// Get the next log with the same event code which is after the supplied time
-    int getNextLog( char             *&logAfter,   ///< [out] pointer to the first byte of the prior log entry
-                    char              *logCurrent, ///< [in] The log to start from
-                    const std::string &appName     ///< [in] the name of the app specifying which log to search
+    /// Find the next loaded entry with the same event code as the current entry.
+    /** \returns 0 if found, 1 if there is no next entry, or -1 for invalid input. */
+    int getNextLog( char             *&logAfter,   /**< [out] next matching entry in the loaded buffer */
+                    char              *logCurrent, /**< [in] current entry in the loaded buffer */
+                    const std::string &appName     /**< [in] application to search */
     );
 
     /// Get the nearest loaded logs around the current search point.
@@ -380,12 +374,12 @@ mx::error_t logMap<verboseT>::loadAppToFileMap( const std::string               
     flatlogs::timespecX prevts = firstFile.timestamp( &errc );
     mx_error_check_code( errc );
 
-    prevts.time_s -= 60; // Move 60 seconds in future.  This is a config setting
+    prevts.time_s -= 60; // Include a minute of history before the first archive.
 
     flatlogs::timespecX follts = lastFile.timestamp( &errc );
     mx_error_check_code( errc );
 
-    follts.time_s += 3600; // Move 3600 seconds in future.  This is a config setting
+    follts.time_s += 3600; // Seek coverage through an hour after the last archive starts.
 
     DEBUG_CRUMB( "logMap loadAppToFileMap begin dev=" + dev + " dir=" + dir + " ext=" + ext +
                  " first=" + firstFile.fullName() + " firstTs=" + logMapDebugTime( firstFile.timestamp() ) +

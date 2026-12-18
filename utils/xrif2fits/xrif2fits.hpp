@@ -1,5 +1,5 @@
 /** \file xrif2fits.hpp
- * \brief The xrif2fits class declaration and definition.
+ * \brief Convert MagAO-X XRIF archives to FITS images, cubes, and frame metadata.
  *
  * \ingroup xrif2fits_files
  */
@@ -69,9 +69,13 @@ using namespace mx::sys::tsop;
  * \ingroup xrif2fits
  */
 
-bool g_timeToDie = false;
+bool g_timeToDie = false; ///< Stop processing at the next archive read or decode checkpoint.
 
-void sigTermHandler( int signum, siginfo_t *siginf, void *ucont )
+/// Request a stop after SIGTERM, SIGQUIT, or SIGINT.
+void sigTermHandler( int        signum, /**< [in] signal number */
+                     siginfo_t *siginf, /**< [in] signal details, unused */
+                     void      *ucont   /**< [in] interrupted context, unused */
+)
 {
     // Suppress those warnings . . .
     static_cast<void>( signum );
@@ -83,11 +87,8 @@ void sigTermHandler( int signum, siginfo_t *siginf, void *ucont )
     g_timeToDie = true;
 }
 
-/// A utility to stream MagaO-X images from xrif compressed archives to an ImageStreamIO stream.
-/**
- * \todo finish md doc for xrif2fits
- *
- * \ingroup xrif2fits
+/// Convert XRIF images and frame timing to FITS with optional device metadata.
+/** \ingroup xrif2fits
  */
 class xrif2fits : public mx::app::application
 {
@@ -96,81 +97,73 @@ class xrif2fits : public mx::app::application
     typedef MagAOX::file::stdFileName<verboseT> stdFileNameT;
 
   protected:
-    /** \name Configurable Parameters
+    /** \name Configurable Parameters - Data
      * @{
      */
-    std::string m_camera; /**< The INDI device name of the camera to process.
-                               Sets m_cameraHeader to `<m_camera>_header.conf` */
+    std::string m_camera; ///< Camera device name, inferred from the first archive if omitted.
 
-    std::string m_cameraHeader; /**< The filename of the config file containing the camera header specification.
-                                     Setting this overrides the setting from m_camera.
-                                     The path specified by $MagAOX_PATH/$MagAOX_CONFIG is searched,
-                                     unless XRIF2FITS_CONFIGPATH is set in the environment.*/
+    std::string m_cameraHeader; ///< Camera header configuration file, defaulting to `<camera>_header.conf`.
 
-    bool m_noHeader{ false }; /**< if true then no camera header is generated */
+    bool m_noHeader{ false }; ///< Skip camera header configuration and metadata file discovery.
 
-    std::string m_dir; /**< The directory to search for files.  Can be empty if full path given in files.
-                            If files is empty, all archives in dir will be used.  Defaults to `./`.*/
+    std::string m_dir; ///< Directory containing the XRIF files, scanned directly in both layouts.
 
     bool m_flat{ false }; ///< Read logs and telemetry directly from each device directory.
 
-    bool m_overWriteDir{ false }; ///< Overwrite an existing directory.  Default is to stop if directory exists.
+    bool m_overWriteDir{ false }; ///< Allow writing to an existing output directory.
 
-    std::vector<std::string> m_files; /**< List of files to use.  If dir is not empty,
-                                           it will be pre-pended to each name.*/
+    std::vector<std::string> m_files; ///< Explicit archive paths or files discovered in m_dir.
 
-    std::vector<MagAOX::file::stdFileName<verboseT>> m_fileNames; /**< The decoded file names broken down into
-                                                              constituent parts */
+    std::vector<MagAOX::file::stdFileName<verboseT>> m_fileNames; ///< Parsed archive names in m_files order.
 
-    std::vector<std::string> m_logDir;
+    std::vector<std::string> m_logDir; ///< Roots containing device directories for binary logs.
 
-    std::vector<std::string> m_telDir;
+    std::vector<std::string> m_telDir; ///< Roots containing device directories for telemetry.
 
-    std::string m_outDir = "fits/";
+    std::string m_outDir = "fits/"; ///< Destination for FITS files and meta_data.txt.
 
-    bool m_noMeta{ false };
+    bool m_noMeta{ false }; ///< Suppress the frame metadata text file.
 
-    bool m_metaOnly{ false };
+    bool m_metaOnly{ false }; ///< Extract metadata without decoding image pixels.
 
-    bool m_timesOnly{ false };
+    bool m_timesOnly{ false }; ///< Report archive time spans and exposure totals.
 
-    bool m_cubeMode{ false };
+    bool m_cubeMode{ false }; ///< Write one FITS cube per archive.
 
-    bool m_strict{ false };
+    bool m_strict{ false }; ///< Stop before writing if a recoverable error occurs.
 
-    bool m_showDetails{ false };
+    bool m_showDetails{ false }; ///< Report image and timing compression details.
 
-    bool m_quiet{ false };
+    bool m_quiet{ false }; ///< Suppress routine progress messages.
 
-    double m_maxMetadataGap{ 25.0 };
+    double m_maxMetadataGap{ 25.0 }; ///< Maximum telemetry gap in seconds. Negative disables the limit.
 
-    bool m_strictAbort{ false };
+    ///@}
 
-    size_t m_recoverableErrors{ 0 };
+    bool m_strictAbort{ false }; ///< A strict-mode failure has already been reported.
 
-    logMap<verboseT> m_logs;
+    size_t m_recoverableErrors{ 0 }; ///< Distinct converter errors, excluding errors counted in the file maps.
 
-    logMap<verboseT> m_tels;
+    logMap<verboseT> m_logs; ///< Binary log files indexed by device.
+
+    logMap<verboseT> m_tels; ///< Telemetry files and loaded records used for metadata extraction.
 
     /// Warning keys already printed, used to avoid repeating metadata-availability notices per frame.
     std::set<std::string> m_warnedMetadata;
 
   protected:
-    ///@}
+    std::string MagAOXPath; ///< MagAO-X installation root from the environment or build defaults.
 
-    std::string MagAOXPath;
-    std::string ConfigRelPath;
+    std::string ConfigRelPath; ///< Default header configuration directory relative to MagAOXPath.
 
-    std::vector<logMeta> m_logMetas;
+    std::vector<logMeta> m_logMetas; ///< Configured header fields and the camera exposure time.
 
-    xrif_t m_xrif{ nullptr };
-    xrif_t m_xrif_timing{ nullptr };
+    xrif_t m_xrif{ nullptr }; ///< Owned XRIF image decoder.
+
+    xrif_t m_xrif_timing{ nullptr }; ///< Owned XRIF frame timing decoder.
 
   public:
-    /// Construct an xrif archive to FITS converter.
-    /** Sets up the default config paths by reading from the environment
-     *
-     */
+    /// Set the default configuration paths and allow an XRIF2FITS_CONFIGPATH override.
     xrif2fits();
 
     /// Destroy allocated xrif decoder handles.
@@ -185,16 +178,12 @@ class xrif2fits : public mx::app::application
     /// Read a camera FITS header metadata configuration file.
     virtual mx::error_t readHeaderConfig( const std::string &hcfile /**< [in] header configuration file path */ );
 
-    /// Execute the conversion.
+    /// Execute the conversion or time report.
+    /** \returns 0 on success, 1 on recoverable errors, or -1 on fatal errors. */
     virtual int execute();
 
-    /// Prepare the file list and output directory
-    /** Based on loaded configuration
-     *
-     * \returns mx::error_t::noerror on success
-     * \returns error code on an error
-     *
-     */
+    /// Resolve archive paths, prepare the output directory, and load the camera header configuration.
+    /** \returns mx::error_t::noerror on success or an error code on failure. */
     mx::error_t prepareFiles();
 
     /// Confirm a configured metadata source and app subdirectory exist.
@@ -203,7 +192,8 @@ class xrif2fits : public mx::app::application
                                        const std::string &source /**< [in] user-facing source label */
     );
 
-    /// Load metadata file maps from configured source directories.
+    /// Merge files for one device from all configured roots using the selected directory layout.
+    /** A missing device directory across all roots is fatal. Missing time coverage is recoverable. */
     mx::error_t loadMetaFileMaps( logMap<verboseT>               &logMap, /**< [in,out] metadata map to populate */
                                   const std::vector<std::string> &dirs,   /**< [in] metadata source directories */
                                   const std::string              &app,    /**< [in] app/device name to load */
