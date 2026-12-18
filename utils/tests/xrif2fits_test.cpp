@@ -81,7 +81,7 @@ tempTree::~tempTree()
 /// Verify that only the selected layout supplies camera archives, telemetry and logs.
 /** \ingroup xrif2fits_unit_test
  */
-TEST_CASE( "xrif2fits selects flat device directories only on request", "[xrif2fits]" )
+TEST_CASE( "xrif2fits selects shared log and telemetry directories only on request", "[xrif2fits]" )
 {
     // clang-format off
     #ifdef XRIF2FITS_TEST_DOXYGEN_REF
@@ -107,15 +107,20 @@ TEST_CASE( "xrif2fits selects flat device directories only on request", "[xrif2f
         std::filesystem::create_directories( dir / date );
     }
 
-    for( const auto &subdir : { std::string(), date } )
+    std::ofstream( camera / archive ).close();
+    std::ofstream( camera / date / archive ).close();
+
+    const auto dated = std::filesystem::path( "cam1" ) / date;
+
+    for( const auto &folder : { std::filesystem::path(), dated } )
     {
-        std::ofstream( camera / subdir / archive ).close();
-        std::ofstream( telem / "cam1" / subdir / ( prefix + ".bintel" ) ).close();
-        std::ofstream( logs / "cam1" / subdir / ( prefix + ".binlog" ) ).close();
+        std::ofstream( telem / folder / ( prefix + ".bintel" ) ).close();
+        std::ofstream( logs / folder / ( prefix + ".binlog" ) ).close();
     }
 
-    std::ofstream( telem / "cam1" / "cam1_other_20241119025600000000000.bintel" ).close();
-    std::ofstream( logs / "cam1" / "cam1_20241119025700000000000.bintel" ).close();
+    std::ofstream( telem / "cam1_other_20241119025600000000000.bintel" ).close();
+    std::ofstream( logs / "cam1_20241119025700000000000.bintel" ).close();
+    std::ofstream( telem / "cam1" / "cam1_20241119025800000000000.bintel" ).close();
 
     const auto  subdir     = flat ? "" : date;
     std::string input      = ( camera / subdir ).string();
@@ -143,10 +148,11 @@ TEST_CASE( "xrif2fits selects flat device directories only on request", "[xrif2f
 
     const auto &telFiles = app.m_tels.m_appToFileMap.at( "cam1" );
     const auto &logFiles = app.m_logs.m_appToFileMap.at( "cam1" );
+    const auto  folder   = flat ? std::filesystem::path() : dated;
     REQUIRE( telFiles.size() == 1 );
-    REQUIRE( telFiles.begin()->fullName() == telem / "cam1" / subdir / ( prefix + ".bintel" ) );
+    REQUIRE( telFiles.begin()->fullName() == telem / folder / ( prefix + ".bintel" ) );
     REQUIRE( logFiles.size() == 1 );
-    REQUIRE( logFiles.begin()->fullName() == logs / "cam1" / subdir / ( prefix + ".binlog" ) );
+    REQUIRE( logFiles.begin()->fullName() == logs / folder / ( prefix + ".binlog" ) );
 }
 
 /// Verify the search limits for flat telemetry, including coverage across midnight.
@@ -163,9 +169,8 @@ TEST_CASE( "xrif2fits bounds flat metadata by archive time", "[xrif2fits]" )
 
     tempTree         tmp;
     xrif2fitsHarness app;
-    app.m_flat     = true;
-    const auto dir = tmp.m_path / "cam1";
-    std::filesystem::create_directories( dir );
+    app.m_flat      = true;
+    const auto &dir = tmp.m_path;
 
     std::ofstream( dir / "cam1_20230101000000000000000.bintel" ).close();
     std::ofstream( dir / "cam1_20241119033000000000000.bintel" ).close();
@@ -222,9 +227,21 @@ TEST_CASE( "xrif2fits metadata source validation handles missing and empty direc
 
     SECTION( "missing configured source directory is fatal" )
     {
+        app.m_flat       = GENERATE( false, true );
         mx::error_t errc = app.validateMetaSourceDir( ( tmp.m_path / "missing" ).string(), "cam1", "telemetry" );
 
         REQUIRE( errc == mx::error_t::dirnotfound );
+    }
+
+    SECTION( "flat roots need no device folder and unrelated devices do not provide coverage" )
+    {
+        app.m_flat = true;
+        std::ofstream( tmp.m_path / "cam1_other_20241119025500000000000.bintel" ).close();
+
+        REQUIRE( app.validateMetaSourceDir( tmp.m_path.string(), "cam1", "telemetry" ) == mx::error_t::noerror );
+        REQUIRE( app.loadTelemetryMaps( { tmp.m_path.string() } ) == mx::error_t::noerror );
+        REQUIRE_FALSE( app.hasTelemetry( "cam1" ) );
+        REQUIRE( app.recoverableErrorCount() == 1 );
     }
 
     SECTION( "missing app subdirectory is fatal" )

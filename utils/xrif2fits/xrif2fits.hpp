@@ -108,7 +108,7 @@ class xrif2fits : public mx::app::application
 
     std::string m_dir; ///< Directory containing the XRIF files, scanned directly in both layouts.
 
-    bool m_flat{ false }; ///< Read logs and telemetry directly from each device directory.
+    bool m_flat{ false }; ///< Read logs and telemetry directly from the configured roots.
 
     bool m_overWriteDir{ false }; ///< Allow writing to an existing output directory.
 
@@ -116,9 +116,9 @@ class xrif2fits : public mx::app::application
 
     std::vector<MagAOX::file::stdFileName<verboseT>> m_fileNames; ///< Parsed archive names in m_files order.
 
-    std::vector<std::string> m_logDir; ///< Roots containing device directories for binary logs.
+    std::vector<std::string> m_logDir; ///< Search roots for binary logs.
 
-    std::vector<std::string> m_telDir; ///< Roots containing device directories for telemetry.
+    std::vector<std::string> m_telDir; ///< Search roots for telemetry.
 
     std::string m_outDir = "fits/"; ///< Destination for FITS files and meta_data.txt.
 
@@ -186,14 +186,14 @@ class xrif2fits : public mx::app::application
     /** \returns mx::error_t::noerror on success or an error code on failure. */
     mx::error_t prepareFiles();
 
-    /// Confirm a configured metadata source and app subdirectory exist.
+    /// Confirm a metadata root exists and, for dated data, contains the device directory.
     mx::error_t validateMetaSourceDir( const std::string &dir,   /**< [in] configured metadata source directory */
                                        const std::string &app,   /**< [in] app/device subdirectory name */
                                        const std::string &source /**< [in] user-facing source label */
     );
 
     /// Merge files for one device from all configured roots using the selected directory layout.
-    /** A missing device directory across all roots is fatal. Missing time coverage is recoverable. */
+    /** Dated data requires a device directory in at least one root. Missing time coverage is recoverable. */
     mx::error_t loadMetaFileMaps( logMap<verboseT>               &logMap, /**< [in,out] metadata map to populate */
                                   const std::vector<std::string> &dirs,   /**< [in] metadata source directories */
                                   const std::string              &app,    /**< [in] app/device name to load */
@@ -353,7 +353,7 @@ inline void xrif2fits::setupConfig()
                 "flat",
                 false,
                 "bool",
-                "Read logs and telemetry directly from each device directory without date subdirectories. "
+                "Read files directly from the log and telemetry roots without device or date subdirectories. "
                 "Use -d for the directory containing the .xrif files." );
 
     config.add( "overwrite",
@@ -625,14 +625,13 @@ xrif2fits::validateMetaSourceDir( const std::string &dir, const std::string &app
         return mx::error_report<verboseT>( mx::error_t::dirnotfound, source + " directory does not exist: " + dir );
     }
 
-    std::string appDir = dir;
-    if( appDir.size() > 0 && appDir.back() != '/' )
+    if( m_flat )
     {
-        appDir += '/';
+        return mx::error_t::noerror;
     }
-    appDir += app;
 
-    isdir = mx::ioutils::dir_exists_is( appDir, errc );
+    const std::string appDir = dir + '/' + app;
+    isdir                    = mx::ioutils::dir_exists_is( appDir, errc );
 
     if( !!errc )
     {
@@ -664,7 +663,7 @@ inline mx::error_t xrif2fits::loadMetaFileMaps( logMap<verboseT>               &
         return mx::error_t::noerror;
     }
 
-    bool        foundAppDir = false;
+    bool        foundSource = false;
     mx::error_t errc;
     bool        hasExplicitDir = false;
 
@@ -695,32 +694,30 @@ inline mx::error_t xrif2fits::loadMetaFileMaps( logMap<verboseT>               &
                                                source + " directory does not exist: " + dirs[n] );
         }
 
-        std::string appDir = dirs[n];
-        if( appDir.size() > 0 && appDir.back() != '/' )
+        if( !m_flat )
         {
-            appDir += '/';
-        }
-        appDir += app;
+            const std::string appDir = dirs[n] + '/' + app;
+            isdir                    = mx::ioutils::dir_exists_is( appDir, errc );
 
-        isdir = mx::ioutils::dir_exists_is( appDir, errc );
-        if( !!errc )
-        {
-            return mx::error_report<verboseT>( errc, "checking " + source + " app directory: " + appDir );
-        }
+            if( !!errc )
+            {
+                return mx::error_report<verboseT>( errc, "checking " + source + " app directory: " + appDir );
+            }
 
-        if( !isdir )
-        {
-            continue;
+            if( !isdir )
+            {
+                continue;
+            }
         }
 
-        foundAppDir = true;
+        foundSource = true;
 
         mx_error_check( logMap.loadAppToFileMap( dirs[n], app, ext, firstFile, lastFile, m_flat ) );
         XRIF2FITS_DEBUG_CRUMB( "metadata map source loaded: source=" + source + " app=" + app + " dir=" + dirs[n] +
                                " mappedFiles=" + std::to_string( logMap.m_appToFileMap[app].size() ) );
     }
 
-    if( !foundAppDir )
+    if( !foundSource )
     {
         return mx::error_report<verboseT>(
             mx::error_t::dirnotfound, source + " app directory does not exist in any configured source for " + app );

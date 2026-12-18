@@ -235,12 +235,12 @@ struct logMap
      * Check m_appToFileMap for coverage, as an empty search is successful.
      * \returns mx::error_t::noerror on success or an error code on failure.
      */
-    mx::error_t loadAppToFileMap( const std::string  &dir,         /**< [in] root containing device directories */
+    mx::error_t loadAppToFileMap( const std::string  &dir,         /**< [in] log or telemetry root */
                                   const std::string  &dev,         /**< [in] device name */
                                   const std::string  &ext,         /**< [in] log or telemetry file extension */
                                   const stdFileNameT &firstFile,   /**< [in] first archive needing coverage */
                                   const stdFileNameT &lastFile,    /**< [in] last archive needing coverage */
-                                  bool                flat = false /**< [in] skip the YYYY_MM_DD directory level */
+                                  bool                flat = false /**< [in] read files directly in dir */
     );
 
     /// Find the last matching event at or before a timestamp.
@@ -386,12 +386,10 @@ mx::error_t logMap<verboseT>::loadAppToFileMap( const std::string               
                  " last=" + lastFile.fullName() + " lastTs=" + logMapDebugTime( lastFile.timestamp() ) +
                  " prevLimit=" + logMapDebugTime( prevts ) + " follLimit=" + logMapDebugTime( follts ) );
 
-    const std::string basedir = dir + '/' + dev + '/';
-
     if( flat )
     {
         std::vector<std::string> files;
-        mx_error_check( mx::ioutils::getFileNames( files, basedir, dev + "_", "", ext ) );
+        mx_error_check( mx::ioutils::getFileNames( files, dir, dev + "_", "", ext ) );
 
         // The sorted filenames supply the dates that would otherwise come from the subdirectories.
         using std::chrono::days;
@@ -439,6 +437,8 @@ mx::error_t logMap<verboseT>::loadAppToFileMap( const std::string               
 
         return addFileListToFileMap( dev, files, first, end );
     }
+
+    const std::string basedir = dir + '/' + dev + '/';
 
     // Coordinates of the previous log, after it's found
     bool            prevLogFound = false;
