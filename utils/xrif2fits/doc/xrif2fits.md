@@ -44,7 +44,7 @@ before FITS files are written.
 | | `--header.camera` | `header.camera` | string | Header configuration file.  Overrides the default selected from `camera`. |
 | `-N` | `--noHeader` | `noHeader` | bool | Do not generate camera metadata headers. |
 | `-d` | `--dir` | `dir` | string | Directory to search for input `.xrif` files, or directory prepended to names supplied with `-f`. |
-| | `--flat` | `flat` | bool | Read telemetry and logs directly from each device directory. Default is `false`. |
+| | `--flat` | `flat` | bool | Read all devices' files directly from the telemetry and log roots. Default is `false`. |
 | `-f` | `--files` | `files` | vector string | Input file or files.  If omitted, all `.xrif` files in `dir` are used. |
 | `-D` | `--outDir` | `outDir` | string | Output directory.  Default is `./fits/`. |
 | `-O` | `--overwrite` | `overwrite` | bool | Allow use of an existing output directory. |
@@ -68,19 +68,20 @@ same camera.
 ## Directory layout
 
 Point `-d` at the directory containing the `.xrif` files. The converter reads that
-directory directly. For `-t` and `-l`, supply the roots containing the device
-directories. The table shows the paths for `camsci1` with `-t telem -l logs`.
+directory directly. Pass the telemetry root to `-t` and the log root to `-l`.
+The table shows the paths for `camsci1` with `-t telem -l logs`.
 
 | Input | Default | With `--flat` |
 | --- | --- | --- |
 | Images (`-d`) | `rawimages/camsci1/YYYY_MM_DD/` | `rawimages/camsci1/` |
-| Telemetry | `telem/camsci1/YYYY_MM_DD/*.bintel` | `telem/camsci1/*.bintel` |
-| Logs | `logs/camsci1/YYYY_MM_DD/*.binlog` | `logs/camsci1/*.binlog` |
+| Telemetry | `telem/camsci1/YYYY_MM_DD/*.bintel` | `telem/camsci1_*.bintel` |
+| Logs | `logs/camsci1/YYYY_MM_DD/*.binlog` | `logs/camsci1_*.binlog` |
 
 Use `--flat` or set `flat = true` in the config file for older archives.
 The setting applies to all telemetry and log roots and all devices listed in
-the camera header. Flat lookup skips dated subdirectories. Both layouts use
-the same timestamps and metadata gap checks.
+the camera header. Flat lookup identifies each device by filename and skips
+all subdirectories of the telemetry and log roots. Both layouts use the same
+timestamps and metadata gap checks.
 
 ## Output files
 
@@ -281,7 +282,7 @@ Convert every `.xrif` file in a directory:
 xrif2fits -O -d /srv/icc/opt/MagAOX/rawimages/camsci1/2026_05_11 -D ./fits
 ```
 
-Convert an older archive with images, telemetry and logs in flat device directories.
+Convert an older archive with per-camera images and shared telemetry and log directories.
 
 ```
 xrif2fits --flat -d /data/rawimages/camsci1 -t /data/telem -l /data/logs -D ./fits
