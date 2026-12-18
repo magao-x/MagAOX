@@ -16,6 +16,7 @@ using namespace mx::sys::tscomp;
 
 #include <mx/ioutils/fileUtils.hpp>
 
+#include <chrono>
 #include <vector>
 #include <map>
 
@@ -234,17 +235,18 @@ struct logMap
                                                                                        file list to add, e.g. flist.size()*/
     );
 
-    /// Get log file names in a directory and distribute them into the map by app-name
-    /** Finding no logs is not reported as an error (no exception is thrown).  You must check
-     *  the size of m_appToFileMap to check if any files were found.
-     *
+    /// Map the device files that bracket an archive interval.
+    /** Both layouts require a file starting at least 60 seconds before the first archive.
+     * Include the first file starting at least an hour after the last archive, if available.
+     * Check m_appToFileMap for coverage, as an empty search is successful.
+     * \returns mx::error_t::noerror on success or an error code on failure.
      */
-    mx::error_t loadAppToFileMap( const std::string &dir,        /**< [in] the directory to search for files
-                                                                           (contains the dev/YYYY_MM_DD subdirs)*/
-                                  const std::string  &dev,       ///< [in] the device name to search for logs of
-                                  const std::string  &ext,       ///< [in] the extension to search for
-                                  const stdFileNameT &firstFile, ///< [in] the first file that needs coverage
-                                  const stdFileNameT &lastFile   ///< [in] the last file that needs coverage
+    mx::error_t loadAppToFileMap( const std::string  &dir,         /**< [in] root containing device directories */
+                                  const std::string  &dev,         /**< [in] device name */
+                                  const std::string  &ext,         /**< [in] log or telemetry file extension */
+                                  const stdFileNameT &firstFile,   /**< [in] first archive needing coverage */
+                                  const stdFileNameT &lastFile,    /**< [in] last archive needing coverage */
+                                  bool                flat = false /**< [in] skip the YYYY_MM_DD directory level */
     );
 
     /// Get the log for an event code which is the first prior to the supplied time
@@ -360,7 +362,8 @@ mx::error_t logMap<verboseT>::loadAppToFileMap( const std::string               
                                                 const std::string                 &dev,
                                                 const std::string                 &ext,
                                                 const file::stdFileName<verboseT> &firstFile,
-                                                const file::stdFileName<verboseT> &lastFile )
+                                                const file::stdFileName<verboseT> &lastFile,
+                                                bool                               flat )
 {
     mx::error_t errc;
 
@@ -389,6 +392,60 @@ mx::error_t logMap<verboseT>::loadAppToFileMap( const std::string               
                  " last=" + lastFile.fullName() + " lastTs=" + logMapDebugTime( lastFile.timestamp() ) +
                  " prevLimit=" + logMapDebugTime( prevts ) + " follLimit=" + logMapDebugTime( follts ) );
 
+    const std::string basedir = dir + '/' + dev + '/';
+
+    if( flat )
+    {
+        std::vector<std::string> files;
+        mx_error_check( mx::ioutils::getFileNames( files, basedir, dev + "_", "", ext ) );
+
+        // The sorted filenames supply the dates that would otherwise come from the subdirectories.
+        using std::chrono::days;
+        using std::chrono::floor;
+        using std::chrono::seconds;
+
+        const auto firstDay = floor<days>( seconds{ firstFile.timestamp().time_s } ) - days{ m_searchDaySpan - 1 };
+        const auto endDay   = floor<days>( seconds{ lastFile.timestamp().time_s } ) + days{ m_searchDaySpan };
+        size_t     first    = files.size();
+        size_t     end      = files.size();
+
+        for( size_t n = 0; n < files.size(); ++n )
+        {
+            stdFileNameT file( files[n] );
+
+            if( !file.valid() || file.appName() != dev )
+            {
+                continue;
+            }
+
+            const auto ts = file.timestamp();
+
+            if( seconds{ ts.time_s } >= endDay )
+            {
+                end = n;
+                break;
+            }
+
+            if( ts <= prevts && seconds{ ts.time_s } >= firstDay )
+            {
+                first = n;
+            }
+
+            if( ts >= follts )
+            {
+                end = n + 1;
+                break;
+            }
+        }
+
+        if( first >= end ) // No prior log in the search window.
+        {
+            return mx::error_t::noerror;
+        }
+
+        return addFileListToFileMap( dev, files, first, end );
+    }
+
     // Coordinates of the previous log, after it's found
     bool            prevLogFound = false;
     file::stdSubDir prevLogSubDir;
@@ -398,8 +455,6 @@ mx::error_t logMap<verboseT>::loadAppToFileMap( const std::string               
     bool            follLogFound = false;
     file::stdSubDir follLogSubDir;
     size_t          follLogFile_n;
-
-    std::string basedir = dir + '/' + dev + '/';
 
     file::stdSubDir subdir = firstFile.subDir( &errc );
     mx_error_check_code( errc );

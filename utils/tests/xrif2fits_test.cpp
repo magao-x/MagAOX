@@ -1,6 +1,5 @@
 /** \file xrif2fits_test.cpp
  * \brief Catch2 tests for the xrif2fits utility.
- * \author Jared R. Males (jaredmales@gmail.com)
  *
  * \ingroup xrif2fits_files
  */
@@ -9,9 +8,10 @@
 
 #include "../xrif2fits/xrif2fits.hpp"
 
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
-#include <unistd.h>
 
 namespace libXWCTest
 {
@@ -28,52 +28,181 @@ namespace libXWCTest
 namespace xrif2fitsTest
 {
 
-/// Test harness exposing selected protected helpers.
 /** \cond xrif2fits_test_harness
  */
+/// Expose the input files and metadata maps for offline discovery tests.
 class xrif2fitsHarness : public xrif2fits
 {
   public:
-    using xrif2fits::hasTelemetry;
-    using xrif2fits::validateMetaSourceDir;
+    using xrif2fits::config;
+    using xrif2fits::m_fileNames;
+    using xrif2fits::m_flat;
+    using xrif2fits::m_logs;
+    using xrif2fits::m_tels;
 
     /// Load telemetry maps for a synthetic archive interval.
-    mx::error_t loadTelemetryMaps( const std::vector<std::string> &dirs /**< [in] telemetry source directories */ )
-    {
-        MagAOX::file::stdFileName<XWC_DEFAULT_VERBOSITY> firstFile(
-            "cam1/2024_11_19/cam1_20241119030000000000000.xrif" );
-        MagAOX::file::stdFileName<XWC_DEFAULT_VERBOSITY> lastFile(
-            "cam1/2024_11_19/cam1_20241119040000000000000.xrif" );
-
-        return loadMetaFileMaps( m_tels, dirs, "cam1", ".bintel", firstFile, lastFile, "telemetry" );
-    }
+    mx::error_t loadTelemetryMaps( const std::vector<std::string> &dirs /**< [in] telemetry source directories */ );
 };
-/** \endcond
- */
+
+mx::error_t xrif2fitsHarness::loadTelemetryMaps( const std::vector<std::string> &dirs )
+{
+    MagAOX::file::stdFileName<XWC_DEFAULT_VERBOSITY> firstFile( "cam1/2024_11_19/cam1_20241119030000000000000.xrif" );
+    MagAOX::file::stdFileName<XWC_DEFAULT_VERBOSITY> lastFile( "cam1/2024_11_19/cam1_20241119040000000000000.xrif" );
+
+    return loadMetaFileMaps( m_tels, dirs, "cam1", ".bintel", firstFile, lastFile, "telemetry" );
+}
 
 /// Remove a temporary directory tree when a test section exits.
-/** \cond xrif2fits_test_harness
- */
 struct tempTree
 {
     std::filesystem::path m_path; ///< Temporary directory path owned by this fixture.
 
-    /// Construct a unique temporary directory path for this test process.
-    tempTree()
-    {
-        m_path = std::filesystem::temp_directory_path() /
-                 ( "xrif2fits_test_" + std::to_string( static_cast<long long>( getpid() ) ) );
-        std::filesystem::remove_all( m_path );
-    }
+    /// Create a unique directory for one test section.
+    tempTree();
 
     /// Remove the temporary directory tree.
-    ~tempTree()
-    {
-        std::filesystem::remove_all( m_path );
-    }
+    ~tempTree();
 };
+
+tempTree::tempTree()
+{
+    std::string path = ( std::filesystem::temp_directory_path() / "xrif2fits-test-XXXXXX" ).string();
+    REQUIRE( mkdtemp( path.data() ) != nullptr );
+    m_path = path;
+}
+
+tempTree::~tempTree()
+{
+    std::filesystem::remove_all( m_path );
+}
 /** \endcond
  */
+
+/// Verify that only the selected layout supplies camera archives, telemetry and logs.
+/** \ingroup xrif2fits_unit_test
+ */
+TEST_CASE( "xrif2fits selects flat device directories only on request", "[xrif2fits]" )
+{
+    // clang-format off
+    #ifdef XRIF2FITS_TEST_DOXYGEN_REF
+    xrif2fits::setupConfig();
+    xrif2fits::loadConfig();
+    xrif2fits::prepareFiles();
+    xrif2fits::loadMetaFileMaps();
+    #endif
+    // clang-format on
+
+    tempTree          tmp;
+    xrif2fitsHarness  app;
+    const bool        flat    = GENERATE( false, true );
+    const auto        camera  = tmp.m_path / "rawimages" / "cam1";
+    const auto        telem   = tmp.m_path / "telem";
+    const auto        logs    = tmp.m_path / "logs";
+    const std::string date    = "2024_11_19";
+    const std::string archive = "cam1_20241119030000000000000.xrif";
+    const std::string prefix  = "cam1_20241119025500000000000";
+
+    for( const auto &dir : { camera, telem / "cam1", logs / "cam1" } )
+    {
+        std::filesystem::create_directories( dir / date );
+    }
+
+    for( const auto &subdir : { std::string(), date } )
+    {
+        std::ofstream( camera / subdir / archive ).close();
+        std::ofstream( telem / "cam1" / subdir / ( prefix + ".bintel" ) ).close();
+        std::ofstream( logs / "cam1" / subdir / ( prefix + ".binlog" ) ).close();
+    }
+
+    std::ofstream( telem / "cam1" / "cam1_other_20241119025600000000000.bintel" ).close();
+    std::ofstream( logs / "cam1" / "cam1_20241119025700000000000.bintel" ).close();
+
+    const auto  subdir     = flat ? "" : date;
+    std::string input      = ( camera / subdir ).string();
+    char        name[]     = "xrif2fits";
+    char        dir[]      = "-d";
+    char        time[]     = "-T";
+    char        noHeader[] = "-N";
+    char        option[]   = "--flat";
+    char       *argv[]     = { name, dir, input.data(), time, noHeader, flat ? option : nullptr, nullptr };
+
+    app.setupConfig();
+    app.config.parseCommandLine( flat ? 6 : 5, argv );
+    app.loadConfig();
+
+    REQUIRE( app.prepareFiles() == mx::error_t::noerror );
+    REQUIRE( app.m_fileNames.size() == 1 );
+
+    const auto &file = app.m_fileNames.front();
+    REQUIRE( file.fullName() == camera / subdir / archive );
+
+    REQUIRE( app.loadMetaFileMaps( app.m_tels, { telem.string() }, "cam1", ".bintel", file, file, "telemetry" ) ==
+             mx::error_t::noerror );
+    REQUIRE( app.loadMetaFileMaps( app.m_logs, { logs.string() }, "cam1", ".binlog", file, file, "log" ) ==
+             mx::error_t::noerror );
+
+    const auto &telFiles = app.m_tels.m_appToFileMap.at( "cam1" );
+    const auto &logFiles = app.m_logs.m_appToFileMap.at( "cam1" );
+    REQUIRE( telFiles.size() == 1 );
+    REQUIRE( telFiles.begin()->fullName() == telem / "cam1" / subdir / ( prefix + ".bintel" ) );
+    REQUIRE( logFiles.size() == 1 );
+    REQUIRE( logFiles.begin()->fullName() == logs / "cam1" / subdir / ( prefix + ".binlog" ) );
+}
+
+/// Verify the search limits for flat telemetry, including coverage across midnight.
+/** \ingroup xrif2fits_unit_test
+ */
+TEST_CASE( "xrif2fits bounds flat metadata by archive time", "[xrif2fits]" )
+{
+    // clang-format off
+    #ifdef XRIF2FITS_TEST_DOXYGEN_REF
+    xrif2fits::loadMetaFileMaps();
+    MagAOX::logger::logMap<>::loadAppToFileMap();
+    #endif
+    // clang-format on
+
+    tempTree         tmp;
+    xrif2fitsHarness app;
+    app.m_flat     = true;
+    const auto dir = tmp.m_path / "cam1";
+    std::filesystem::create_directories( dir );
+
+    std::ofstream( dir / "cam1_20230101000000000000000.bintel" ).close();
+    std::ofstream( dir / "cam1_20241119033000000000000.bintel" ).close();
+    std::ofstream( dir / "cam1_20241119050000000000000.bintel" ).close();
+    std::ofstream( dir / "cam1_20241119060000000000000.bintel" ).close();
+
+    SECTION( "no prior file within the search window is recoverable" )
+    {
+        REQUIRE( app.loadTelemetryMaps( { tmp.m_path.string() } ) == mx::error_t::noerror );
+        REQUIRE_FALSE( app.hasTelemetry( "cam1" ) );
+        REQUIRE( app.recoverableErrorCount() == 1 );
+    }
+
+    SECTION( "include the preceding file through the first file an hour past the archive" )
+    {
+        std::ofstream( dir / "cam1_20241118235900000000000.bintel" ).close();
+
+        REQUIRE( app.loadTelemetryMaps( { tmp.m_path.string() } ) == mx::error_t::noerror );
+        const auto &files = app.m_tels.m_appToFileMap.at( "cam1" );
+        REQUIRE( files.size() == 3 );
+        REQUIRE( files.begin()->baseName() == "cam1_20241118235900000000000.bintel" );
+        REQUIRE( files.rbegin()->baseName() == "cam1_20241119050000000000000.bintel" );
+        REQUIRE( app.recoverableErrorCount() == 0 );
+    }
+
+    SECTION( "use the latest file at least a minute before the archive" )
+    {
+        std::ofstream( dir / "cam1_20241119025800000000000.bintel" ).close();
+        std::ofstream( dir / "cam1_20241119025900000000000.bintel" ).close();
+        std::ofstream( dir / "cam1_20241119025930000000000.bintel" ).close();
+
+        REQUIRE( app.loadTelemetryMaps( { tmp.m_path.string() } ) == mx::error_t::noerror );
+        const auto &files = app.m_tels.m_appToFileMap.at( "cam1" );
+        REQUIRE( files.size() == 4 );
+        REQUIRE( files.begin()->baseName() == "cam1_20241119025900000000000.bintel" );
+    }
+}
 
 /// Verify metadata source validation distinguishes missing directories from empty date ranges.
 /**

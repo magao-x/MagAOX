@@ -112,6 +112,8 @@ class xrif2fits : public mx::app::application
     std::string m_dir; /**< The directory to search for files.  Can be empty if full path given in files.
                             If files is empty, all archives in dir will be used.  Defaults to `./`.*/
 
+    bool m_flat{ false }; ///< Read logs and telemetry directly from each device directory.
+
     bool m_overWriteDir{ false }; ///< Overwrite an existing directory.  Default is to stop if directory exists.
 
     std::vector<std::string> m_files; /**< List of files to use.  If dir is not empty,
@@ -353,6 +355,17 @@ inline void xrif2fits::setupConfig()
                 "string",
                 "The directory to search for files. Can be empty if full path given in files." );
 
+    config.add( "flat",
+                "",
+                "flat",
+                argType::True,
+                "",
+                "flat",
+                false,
+                "bool",
+                "Read logs and telemetry directly from each device directory without date subdirectories. "
+                "Use -d for the directory containing the .xrif files." );
+
     config.add( "overwrite",
                 "O",
                 "overwrite",
@@ -501,6 +514,7 @@ inline void xrif2fits::loadConfig()
     config( m_noHeader, "noHeader" );
 
     config( m_dir, "dir" );
+    config( m_flat, "flat" );
     config( m_overWriteDir, "overwrite" );
     config( m_files, "files" );
     config( m_outDir, "outDir" );
@@ -710,7 +724,8 @@ inline mx::error_t xrif2fits::loadMetaFileMaps( logMap<verboseT>               &
         }
 
         foundAppDir = true;
-        mx_error_check( logMap.loadAppToFileMap( dirs[n], app, ext, firstFile, lastFile ) );
+
+        mx_error_check( logMap.loadAppToFileMap( dirs[n], app, ext, firstFile, lastFile, m_flat ) );
         XRIF2FITS_DEBUG_CRUMB( "metadata map source loaded: source=" + source + " app=" + app + " dir=" + dirs[n] +
                                " mappedFiles=" + std::to_string( logMap.m_appToFileMap[app].size() ) );
     }
