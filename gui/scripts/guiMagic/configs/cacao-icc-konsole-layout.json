@@ -1,0 +1,25 @@
+{
+    "Orientation": "Horizontal",
+    "Widgets": [
+        {
+            "Orientation": "Vertical",
+            "Widgets": [
+                {
+                    "Command": "ssh -t icc 'cd /opt/MagAOX/cacao/ncpc/ncpc-rootdir && exec milk-procCTRL' ",
+                    "SessionRestoreId": 0,
+                    "WorkingDirectory": "/home/xsup"
+                },
+                {
+                    "Command": "ssh -t icc 'cd /opt/MagAOX/cacao/ncpc/ncpc-rootdir && clear && exec bash -l'",
+                    "SessionRestoreId": 0,
+                    "WorkingDirectory": "/home/xsup"
+                }
+            ]
+        },
+        {
+            "Command": "ssh -t icc 'cd /opt/MagAOX/cacao/ncpc/ncpc-rootdir && exec cacao-fpsctrl-TUI '",
+            "SessionRestoreId": 0,
+            "WorkingDirectory": "/home/xsup"
+        }
+    ]
+}

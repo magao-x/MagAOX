@@ -1,0 +1,2055 @@
+{
+  "version": 2,
+  "backend": "kdotool",
+  "selector": {
+    "mode": "auto",
+    "rofi_args": []
+  },
+  "guis": {
+    "dm00disp08": {
+      "name": "dm00disp08",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp08"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp08"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6354,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm00disp07": {
+      "name": "dm00disp07",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp07"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp07"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6089,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm00disp05": {
+      "name": "dm00disp05",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp05"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp05"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5559,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm01disp05": {
+      "name": "dm01disp05",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp05"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp05"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5559,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm01disp09": {
+      "name": "dm01disp09",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp09"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp09"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6619,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm01disp00": {
+      "name": "dm01disp00",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp00"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp00"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4234,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm02disp10": {
+      "name": "dm02disp10",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp10"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp10"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6884,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp00": {
+      "name": "dm00disp00",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp00"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp00"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4234,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp": {
+      "name": "dm02disp",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02disp.conf",
+        "--quality=95"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02disp.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7414,
+        1858,
+        265,
+        293
+      ]
+    },
+    "dm01disp04": {
+      "name": "dm01disp04",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp04"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp04"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5294,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm00disp02": {
+      "name": "dm00disp02",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp02"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp02"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4764,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp03": {
+      "name": "dm02disp03",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp03"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp03"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5029,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm01disp01": {
+      "name": "dm01disp01",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp01"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp01"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4499,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm01disp10": {
+      "name": "dm01disp10",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp10"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp10"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6884,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm01disp06": {
+      "name": "dm01disp06",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp06"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp06"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5824,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm02disp00": {
+      "name": "dm02disp00",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp00"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp00"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4234,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp06": {
+      "name": "dm00disp06",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp06"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp06"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5824,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp02": {
+      "name": "dm02disp02",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp02"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp02"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4764,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp11": {
+      "name": "dm00disp11",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp11"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp11"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7149,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp05": {
+      "name": "dm02disp05",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp05"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp05"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5559,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp10": {
+      "name": "dm00disp10",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp10"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp10"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6884,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp04": {
+      "name": "dm02disp04",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp04"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp04"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5294,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp01": {
+      "name": "dm00disp01",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp01"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp01"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4499,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp07": {
+      "name": "dm02disp07",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp07"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp07"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6089,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp04": {
+      "name": "dm00disp04",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp04"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp04"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5294,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm02disp06": {
+      "name": "dm02disp06",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp06"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp06"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5824,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm02disp01": {
+      "name": "dm02disp01",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp01"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp01"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4499,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm00disp03": {
+      "name": "dm00disp03",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp03"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp03"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5029,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm01disp08": {
+      "name": "dm01disp08",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp08"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp08"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6354,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm00disp09": {
+      "name": "dm00disp09",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00dispXX.conf",
+        "dm00disp09"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00dispXX.conf",
+          "dm00disp09"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6619,
+        1256,
+        263,
+        291
+      ]
+    },
+    "dm01disp07": {
+      "name": "dm01disp07",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp07"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp07"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6089,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm02disp11": {
+      "name": "dm02disp11",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp11"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp11"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7149,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm02disp08": {
+      "name": "dm02disp08",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp08"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp08"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6354,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm01disp02": {
+      "name": "dm01disp02",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp02"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp02"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4764,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm01disp03": {
+      "name": "dm01disp03",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp03"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp03"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5029,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm01disp": {
+      "name": "dm01disp",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01disp.conf",
+        "--quality=95"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01disp.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7414,
+        1557,
+        265,
+        293
+      ]
+    },
+    "dm02disp09": {
+      "name": "dm02disp09",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm02dispXX.conf",
+        "dm02disp09"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm02dispXX.conf",
+          "dm02disp09"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6619,
+        1858,
+        263,
+        291
+      ]
+    },
+    "dm01disp11": {
+      "name": "dm01disp11",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm01dispXX.conf",
+        "dm01disp11"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm01dispXX.conf",
+          "dm01disp11"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7149,
+        1557,
+        263,
+        291
+      ]
+    },
+    "dm00disp": {
+      "name": "dm00disp",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_dm00disp.conf",
+        "--quality=95"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_dm00disp.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7414,
+        1256,
+        265,
+        293
+      ]
+    },
+    "fdpr-amp": {
+      "name": "fdpr_amp",
+      "command": [
+        "rtimv",
+        "fdpr_amp"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "fdpr_amp"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        11041,
+        2160,
+        479,
+        512
+      ]
+    },
+    "fdpr-phase": {
+      "name": "fdpr_phase",
+      "command": [
+        "rtimv",
+        "fdpr_phase"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "fdpr_phase"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        10565,
+        2160,
+        476,
+        512
+      ]
+    },
+    "dmncpc": {
+      "name": "dmncpc",
+      "command": [
+        "dmCtrlGUI",
+        "dmncpc"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "dmCtrlGUI",
+        "args": [
+          "dmncpc"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3841,
+        1858,
+        393,
+        301
+      ]
+    },
+    "woofer-dm-modes": {
+      "name": "Woofer DM modes",
+      "command": [
+        "dmModeGUI",
+        "wooferModes"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "dmModeGUI",
+        "args": [
+          "wooferModes"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        10671,
+        2672,
+        849,
+        994
+      ]
+    },
+    "camwfs-refsub-avg": {
+      "name": "camwfs_refsub_avg",
+      "command": [
+        "rtimv",
+        "camwfs_refsub_avg"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "camwfs_refsub_avg"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5701,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camsci2ctrl": {
+      "name": "camsci2Ctrl",
+      "command": [
+        "cameraGUI",
+        "camsci2"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camsci2"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        8990,
+        2843,
+        767,
+        597
+      ]
+    },
+    "camflowfsctrl": {
+      "name": "camflowfsCtrl",
+      "command": [
+        "cameraGUI",
+        "camflowfs"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camflowfs"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7011,
+        2843,
+        669,
+        609
+      ]
+    },
+    "alignment": {
+      "name": "Alignment",
+      "command": [
+        "pupilGuideGUI"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "pupilGuideGUI",
+        "args": [],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3853,
+        3452,
+        1522,
+        861
+      ]
+    },
+    "camsci1-avg": {
+      "name": "camsci1_avg",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camsci1_avg.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camsci1_avg.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        8335,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camsci2": {
+      "name": "camsci2",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camsci2.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camsci2.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        8990,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camsci1": {
+      "name": "camsci1",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camsci1.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camsci1.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7680,
+        2160,
+        663,
+        683
+      ]
+    },
+    "camwfs-avg": {
+      "name": "camwfs_avg",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camwfs_avg.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camwfs_avg.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5046,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camtip": {
+      "name": "camtip",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camtip.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camtip.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3840,
+        2160,
+        551,
+        579
+      ]
+    },
+    "camwfs": {
+      "name": "camwfs",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camwfs.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camwfs.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4391,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camflowfs": {
+      "name": "camflowfs",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camflowfs.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camflowfs.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6356,
+        2159,
+        655,
+        683
+      ]
+    },
+    "camllowfs-avg": {
+      "name": "camllowfs_avg",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camllowfs_avg.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camllowfs_avg.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7010,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camllowfs": {
+      "name": "camllowfs",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camllowfs.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camllowfs.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6356,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camsci2-avg": {
+      "name": "camsci2_avg",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camsci2_avg.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camsci2_avg.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        9645,
+        2160,
+        655,
+        683
+      ]
+    },
+    "camflowfs-avg": {
+      "name": "camflowfs_avg",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camflowfs_avg.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camflowfs_avg.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7011,
+        2160,
+        655,
+        683
+      ]
+    },
+    "pwrctrl": {
+      "name": "pwrCtrl",
+      "command": [
+        "pwrGUI"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "pwrGUI",
+        "args": [],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        2625,
+        3712,
+        1215,
+        588
+      ]
+    },
+    "camacq-avg": {
+      "name": "camacq_avg",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camacq_avg.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camacq_avg.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4495,
+        0,
+        655,
+        535
+      ]
+    },
+    "dmwoofer": {
+      "name": "dmwoofer",
+      "command": [
+        "dmCtrlGUI",
+        "dmwoofer"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "dmCtrlGUI",
+        "args": [
+          "dmwoofer"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3841,
+        1256,
+        393,
+        301
+      ]
+    },
+    "dmtweeter": {
+      "name": "dmtweeter",
+      "command": [
+        "dmCtrlGUI",
+        "dmtweeter"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "dmCtrlGUI",
+        "args": [
+          "dmtweeter"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3841,
+        1557,
+        393,
+        301
+      ]
+    },
+    "camacqctrl": {
+      "name": "camacqCtrl",
+      "command": [
+        "cameraGUI",
+        "camacq"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camacq"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3840,
+        535,
+        767,
+        417
+      ]
+    },
+    "ncpc-dm-modes": {
+      "name": "NCPC DM modes",
+      "command": [
+        "dmModeGUI",
+        "ncpcModes"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "dmModeGUI",
+        "args": [
+          "ncpcModes"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        10827,
+        2688,
+        849,
+        1008
+      ]
+    },
+    "loloop": {
+      "name": "loloop",
+      "command": [
+        "loopCtrlGUI",
+        "lo"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "loopCtrlGUI",
+        "args": [
+          "lo"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6290,
+        3452,
+        1390,
+        434
+      ]
+    },
+    "offloading-ctrl": {
+      "name": "Offloading Ctrl",
+      "command": [
+        "offloadCtrlGUI"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "offloadCtrlGUI",
+        "args": [],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5375,
+        3452,
+        915,
+        427
+      ]
+    },
+    "holoop": {
+      "name": "holoop",
+      "command": [
+        "loopCtrlGUI",
+        "ho"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "loopCtrlGUI",
+        "args": [
+          "ho"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5379,
+        3886,
+        2301,
+        434
+      ]
+    },
+    "camtipctrl": {
+      "name": "camtipCtrl",
+      "command": [
+        "cameraGUI",
+        "camtip"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camtip"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3840,
+        2747,
+        551,
+        469
+      ]
+    },
+    "camllowfsctrl": {
+      "name": "camllowfsCtrl",
+      "command": [
+        "cameraGUI",
+        "camllowfs"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camllowfs"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7009,
+        2843,
+        671,
+        609
+      ]
+    },
+    "camsci1ctrl": {
+      "name": "camsci1Ctrl",
+      "command": [
+        "cameraGUI",
+        "camsci1"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camsci1"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7680,
+        2843,
+        766,
+        597
+      ]
+    },
+    "camwfsctrl": {
+      "name": "camwfsCtrl",
+      "command": [
+        "cameraGUI",
+        "camwfs"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "cameraGUI",
+        "args": [
+          "camwfs"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        4391,
+        2843,
+        655,
+        605
+      ]
+    },
+    "coronagraph-alignment": {
+      "name": "Coronagraph Alignment",
+      "command": [
+        "coronAlignGUI"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "coronAlignGUI",
+        "args": [],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        7680,
+        3637,
+        1292,
+        683
+      ]
+    },
+    "camacq": {
+      "name": "camacq",
+      "command": [
+        "rtimv",
+        "-c",
+        "rtimv_camacq.conf"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "rtimv",
+        "args": [
+          "-c",
+          "/home/xsup/rtimv_camacq.conf"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        3840,
+        0,
+        655,
+        535
+      ]
+    },
+    "po4ao-nn": {
+      "name": "PO4AO / NN",
+      "command": [
+        "po4aoGUI"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "po4aoGUI",
+        "args": [],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        6356,
+        2843,
+        655,
+        609
+      ]
+    },
+    "icc-konsole": {
+      "name": "() icc — Konsole",
+      "command": [
+        "konsole",
+        "-stylesheet",
+        "/home/xsup/.config/guimagic/icc.qss",
+        "--separate",
+        "--layout",
+        "/home/xsup/.config/guimagic/cacao-icc-konsole-layout.json"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "konsole",
+        "args": [
+          "--layout",
+          "/home/xsup/.config/guimagic/cacao-icc-konsole-layout.json"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5797,
+        58,
+        1883,
+        1051
+      ]
+    },
+    "rtc-konsole": {
+      "name": "() rtc — Konsole",
+      "command": [
+        "konsole",
+        "-stylesheet",
+        "/home/xsup/.config/guimagic/rtc.qss",
+        "--separate",
+        "--layout",
+        "/home/xsup/.config/guimagic/cacao-rtc-konsole-layout.json"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "konsole",
+        "args": [
+          "--layout",
+          "/home/xsup/.config/guimagic/cacao-rtc-konsole-layout.json"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5631,
+        130,
+        1883,
+        1051
+      ]
+    },
+    "timinggui": {
+      "name": "timingGUI",
+      "command": [
+        "timingGUI"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "timingGUI",
+        "args": [],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        5046,
+        2843,
+        655,
+        609
+      ]
+    },
+    "cursesindi-konsole": {
+      "name": "~ : cursesINDI — Konsole",
+      "command": [
+        "konsole",
+        "--separate",
+        "--layout",
+        "/home/xsup/.config/guimagic/cursesINDI-konsole-layout.json"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "konsole",
+        "args": [
+          "--layout",
+          "/home/xsup/.config/guimagic/cursesINDI-konsole-layout.json"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        2200,
+        2160,
+        1640,
+        1552
+      ]
+    },
+    "aoc-konsole": {
+      "name": "AOC — Konsole",
+      "command": [
+        "konsole",
+        "-stylesheet",
+        "/home/xsup/.config/guimagic/xctrl.qss",
+        "--separate",
+        "--tabs-from-file",
+        "/home/xsup/.config/guimagic/xctrl-konsole-layout.txt",
+        "-e",
+        "bash",
+        "-c",
+        "exit"
+      ],
+      "cwd": "/home/xsup",
+      "match": {
+        "executable": "konsole",
+        "args": [
+          "--tabs-from-file",
+          "/home/xsup/.config/guimagic/xctrl-konsole-layout.txt",
+          "-e",
+          "bash",
+          "-c",
+          "exit"
+        ],
+        "exclude_title_regex": "(?i)(^cube: |control[ ]?panel|region stats|statistics|rtimvstats|^settings(?: <[0-9]+>)?$|^preferences(?: <[0-9]+>)?$)",
+        "exclude_class_regex": ""
+      },
+      "geometry": [
+        9757,
+        2843,
+        1311,
+        1477
+      ]
+    }
+  },
+  "groups": {
+    "all": {
+      "name": "all",
+      "members": [
+        "dm00disp08",
+        "dm00disp07",
+        "dm00disp05",
+        "dm01disp05",
+        "dm01disp09",
+        "dm01disp00",
+        "dm02disp10",
+        "dm00disp00",
+        "dm02disp",
+        "dm01disp04",
+        "dm00disp02",
+        "dm02disp03",
+        "dm01disp01",
+        "dm01disp10",
+        "dm01disp06",
+        "dm02disp00",
+        "dm00disp06",
+        "dm02disp02",
+        "dm00disp11",
+        "dm02disp05",
+        "dm00disp10",
+        "dm02disp04",
+        "dm00disp01",
+        "dm02disp07",
+        "dm00disp04",
+        "dm02disp06",
+        "dm02disp01",
+        "dm00disp03",
+        "dm01disp08",
+        "dm00disp09",
+        "dm01disp07",
+        "dm02disp11",
+        "dm02disp08",
+        "dm01disp02",
+        "dm01disp03",
+        "dm01disp",
+        "dm02disp09",
+        "dm01disp11",
+        "dm00disp",
+        "fdpr-amp",
+        "fdpr-phase",
+        "dmncpc",
+        "woofer-dm-modes",
+        "camwfs-refsub-avg",
+        "camsci2ctrl",
+        "camflowfsctrl",
+        "alignment",
+        "camsci1-avg",
+        "camsci2",
+        "camsci1",
+        "camwfs-avg",
+        "camtip",
+        "camwfs",
+        "camflowfs",
+        "camllowfs-avg",
+        "camllowfs",
+        "camsci2-avg",
+        "camflowfs-avg",
+        "pwrctrl",
+        "camacq-avg",
+        "dmwoofer",
+        "dmtweeter",
+        "camacqctrl",
+        "ncpc-dm-modes",
+        "loloop",
+        "offloading-ctrl",
+        "holoop",
+        "camtipctrl",
+        "camllowfsctrl",
+        "camsci1ctrl",
+        "camwfsctrl",
+        "coronagraph-alignment",
+        "camacq",
+        "po4ao-nn",
+        "icc-konsole",
+        "rtc-konsole",
+        "timinggui",
+        "cursesindi-konsole",
+        "aoc-konsole"
+      ]
+    },
+    "flowfs": {
+      "name": "flowfs",
+      "members": [
+        "camflowfs",
+        "camflowfs-avg",
+        "camflowfsctrl"
+      ]
+    },
+    "llowfs": {
+      "name": "llowfs",
+      "members": [
+        "camllowfs",
+        "camllowfs-avg",
+        "camllowfsctrl"
+      ]
+    },
+    "icc-cacao": {
+      "name": "icc-cacao",
+      "members": [
+        "icc-konsole"
+      ]
+    },
+    "rtc-cacao": {
+      "name": "rtc-cacao",
+      "members": [
+        "rtc-konsole"
+      ]
+    },
+    "xctrl": {
+      "name": "xctrl",
+      "members": [
+        "aoc-konsole"
+      ]
+    }
+  }
+}
