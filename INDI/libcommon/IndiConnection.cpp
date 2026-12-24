@@ -8,7 +8,10 @@
 #include <iostream>
 #include <signal.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
 #include <stdexcept>
 #include <sys/types.h>    // provides 'umask'
 #include <sys/stat.h>     // provides 'umask'
@@ -115,8 +118,9 @@ void IndiConnection::construct( const string &szName, const string &szVersion, c
     // These are the two descriptors we will use to talk to the outside world.
     m_fdInput = STDIN_FILENO;
 
-    // We start with STDOUT.
-    m_fdOutput = STDOUT_FILENO;
+    // We start with STDOUT; no descriptor yet, so setOutputFd closes nothing.
+    m_fdOutput = -1;
+    setOutputFd( STDOUT_FILENO );
 
     // setup the signal handler.
     //::signal( SIGHUP, IndiConnection::handleSignal );
@@ -180,7 +184,9 @@ void IndiConnection::activate()
 {
     // is the thread already running?
     if( isRunning() == true )
+    {
         throw runtime_error( string( "Tried to activate when already active." ) );
+    }
 
     // Start the 'execute' thread running to perform the component.
     start( m_iCpuAffinity );
@@ -388,26 +394,54 @@ void IndiConnection::sendXml( const string &szXml ) const
         return;
     }
 
-    const char *buf       = szXml.c_str();
-    size_t      remaining = szXml.size();
-
-    while( remaining > 0 )
+    size_t sofar{ 0 };
+    size_t target{ szXml.length() }; // last character is usually \0
+    if( target == 0 )
     {
-        ssize_t nwr = ::write( m_fdOutput, buf, remaining );
-        if( nwr > 0 )
-        {
-            buf += nwr;
-            remaining -= static_cast<size_t>( nwr );
-            continue;
-        }
+        return;
+    } // do nothing if string length is 0
+    if( !szXml[target - 1] )
+    {
+        --target;
+    } // send final char if non-\0
 
-        if( nwr < 0 && errno == EINTR )
+    // Never block on a FIFO whose reader is gone or stuck: wait briefly for room,
+    // then drop whole messages until there is room again.
+    int capacity = m_oOutputIsFifo ? ::fcntl( m_fdOutput, F_GETPIPE_SZ ) : -1;
+    if( capacity > 0 && target <= (size_t)capacity )
+    {
+        int queued   = 0;
+        int waitedMs = 0;
+        while( ::ioctl( m_fdOutput, FIONREAD, &queued ) == 0 && target > (size_t)( capacity - queued ) )
         {
-            continue;
+            if( m_oOutputStalled || waitedMs >= OutputWaitMs )
+            {
+                m_oOutputStalled = true;
+                ++m_nOutputDrops;
+                return;
+            }
+            const struct timespec oneMs = { 0, 1000000 };
+            ::nanosleep( &oneMs, nullptr );
+            ++waitedMs;
         }
-
-        break;
+        m_oOutputStalled = false;
     }
+
+    while( sofar < target )
+    {
+        int writ;
+        writ = ::write( m_fdOutput, szXml.c_str() + sofar, target - sofar );
+        if( writ < 0 && errno == EINTR )
+        {
+            continue;
+        }
+        if( writ < 1 )
+        {
+            break;
+        }
+        sofar += writ;
+    }
+    return;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -449,17 +483,30 @@ void IndiConnection::setOutputFd( const int &iFd )
 {
     MutexLock::AutoLock autoOut( &m_mutOutput );
 
-    if( iFd == m_fdOutput )
+    if( iFd != m_fdOutput )
     {
-        return;
+        if( m_fdOutput >= 0 && m_fdOutput != STDOUT_FILENO )
+        {
+            ::close( m_fdOutput );
+        }
+
+        m_fdOutput = iFd;
     }
 
-    if( m_fdOutput >= 0 && m_fdOutput != STDOUT_FILENO )
-    {
-        ::close( m_fdOutput );
-    }
+    // sendXml never blocks on a FIFO: note whether this is one, and that it is not stalled
+    struct stat st;
+    m_oOutputIsFifo  = iFd >= 0 && ::fstat( iFd, &st ) == 0 && S_ISFIFO( st.st_mode );
+    m_oOutputStalled = false;
+}
 
-    m_fdOutput = iFd;
+////////////////////////////////////////////////////////////////////////////////
+/// \brief outputDrops
+/// How many messages were dropped because the output FIFO was full?
+/// \return the count since this connection was made.
+
+uint64_t IndiConnection::outputDrops() const
+{
+    return m_nOutputDrops;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

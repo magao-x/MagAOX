@@ -13,7 +13,18 @@ PID_PREFIX=/opt/MagAOX/sys
 appPidDir=$(realpath "$PID_PREFIX/$appName")
 case $appPidDir/ in
   $PID_PREFIX/) echo "Directory traversal thwarted. Refusing to write $appPidDir." && exit 1;;
-  $PID_PREFIX/*) mkdir -p $appPidDir;;
+    $PID_PREFIX/*) mkdir -p "$appPidDir" || { echo "Failed to create $appPidDir (has 'xctrl sync' been run for this app?)" >&2; exit 1; };;
   *) echo "Directory traversal thwarted. Refusing to write $appPidDir." && exit 1;;
 esac
-echo "$pidNumber" > $appPidDir/pid
+
+# Match MagAO-X process dir conventions (same shape used by xctrl sync):
+# root-owned app dir, instrument group writeable.
+instrument_group="$(stat -c '%G' /opt/MagAOX/drivers/fifos 2>/dev/null || echo magaox)"
+chown "root:${instrument_group}" "$appPidDir" 2>/dev/null || true
+chmod 775 "$appPidDir" 2>/dev/null || true
+
+echo "$pidNumber" > "$appPidDir/pid" || { echo "Failed to write $appPidDir/pid" >&2; exit 1; }
+
+# Match group/mode conventions expected by MagAO-X status tooling.
+chown "root:${instrument_group}" "$appPidDir/pid" 2>/dev/null || true
+chmod 644 "$appPidDir/pid" 2>/dev/null || true

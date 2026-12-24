@@ -827,6 +827,7 @@ INPUT                  = libMagAOX \
                          utils/xrif2shmim/ \
                          tests \
                          tests/groups.dox \
+                         scripts/doc/ \
                          gui/widgets/pupilGuide/pupilGuide.hpp \
                          gui/widgets/pupilGuide/tests/pupilGuide_test.cpp \
                          gui/widgets/coronAlign/coronAlign.hpp \

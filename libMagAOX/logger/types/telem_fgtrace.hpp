@@ -144,7 +144,8 @@ inline telem_fgtrace::messageT::messageT( const fgTiming::TraceRecord &record,
     static_assert( size_t( fgTiming::Marker::timeoutEnter ) == 10 );
     static_assert( size_t( fgTiming::Marker::timeoutReturn ) == 11 );
     static_assert( markerCount == 12 );
-    static_assert( record.events.size() == neighborCount );
+    // the size from the type: record.events.size() is not a constant expression before C++23 (GCC < 14)
+    static_assert( std::tuple_size_v<decltype( record.events )> == neighborCount );
     builder.ForceDefaults( true );
     std::array<flatbuffers::Offset<FgTraceEvent>, neighborCount> neighbors;
 
@@ -444,7 +445,7 @@ template <size_t slot>
 inline int64_t telem_fgtrace::overlap( void *buffer )
 {
     const auto *record = GetTelem_fgtrace_fb( buffer );
-    return record->present() & ( 1u << slot ) ? record->serial_overlap_ns()->Get( slot ) : -1;
+    return ( record->present() & ( 1u << slot ) ) ? record->serial_overlap_ns()->Get( slot ) : -1;
 }
 
 template <typename valueT, auto getter>

@@ -1,16 +1,22 @@
 import datetime
 from datetime import timezone
 import gzip
-import glob
 import json
+import os
 import os.path
+import re
+import signal
+import socket
 import sys
+import threading
+import time
 from functools import partial
 import logging
 import subprocess
 import psutil
-from purepyindi2.device import Device
-from purepyindi2 import transports, messages
+import toml
+from purepyindi2 import Device
+from purepyindi2 import transports, messages, client, constants
 from purepyindi2.properties import IndiProperty
 import pathlib
 import typing
@@ -24,10 +30,46 @@ from ..constants import DEFAULT_PREFIX
 # n.b. replaced with logger scoped to device name during device init
 log = logging.getLogger()
 
+
+# works as the C library function of the same name: does nothing unless systemd started us with Type=notify
+def sd_notify(state : str) -> bool:
+    """Send a state notification such as "READY=1" or "WATCHDOG=1" to systemd, return True if sent."""
+    path = os.environ.get("NOTIFY_SOCKET")
+    if not path or path[0] not in "/@":
+        return False
+    if path[0] == "@":
+        path = "\0" + path[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(state.encode(), path)
+        return True
+    except OSError:
+        return False
+
+
 @xconf.config
 class BaseConfig:
     common_path_prefix : pathlib.Path = xconf.field(default=DEFAULT_PREFIX, help="Prefix for all instrument data and config directories")
     sleep_interval_sec : float = xconf.field(default=1.0, help="Main loop logic will be run every `sleep_interval_sec` seconds")
+
+    @staticmethod
+    def _deep_update(base: dict, override: dict):
+        for key, value in override.items():
+            if (
+                key in base
+                and isinstance(base[key], dict)
+                and isinstance(value, dict)
+            ):
+                BaseConfig._deep_update(base[key], value)
+            else:
+                base[key] = value
+        return base
+
+    @staticmethod
+    def _load_config_file(filepath: str):
+        log.debug(f"Loading config from {filepath}")
+        with open(filepath, "r") as fh:
+            return toml.load(fh)
 
     @classmethod
     def from_config(
@@ -37,10 +79,7 @@ class BaseConfig:
         config_dict: typing.Optional[dict] = None,
         settings_strs: typing.Optional[list[str]] = None,
     ):
-        '''Initialize a class instance using config files from disk, and/or a dictionary
-        of options, and/or overrides from the cli
-        '''
-
+        """Initialize a class instance from config files on disk, a dictionary of options, and/or cli overrides."""
         config_paths = []
         if isinstance(config_path_or_paths, str):
             config_paths.append(config_path_or_paths)
@@ -48,13 +87,29 @@ class BaseConfig:
             config_paths.extend(config_path_or_paths)
         if settings_strs is None:
             settings_strs = []
-        raw_config = xconf._get_config_data(default_config_path, config_paths, settings_strs)
+
+        raw_config = {}
+        if len(config_paths):
+            for config_file_path in config_paths:
+                loaded_config = cls._load_config_file(config_file_path)
+                raw_config.update(loaded_config)
+        elif default_config_path is not None:
+            try:
+                raw_config = cls._load_config_file(default_config_path)
+            except FileNotFoundError:
+                pass
+
+        cli_overrides = xconf._get_config_data(None, [], settings_strs)
+        cls._deep_update(raw_config, cli_overrides)
+
         if config_dict is not None:
             for key, value in config_dict.items():
                 if key in raw_config:
                     old_val = raw_config[key]
                     log.info(f"Using provided value {value} for {key} which was set to {old_val} in the loaded config files")
-            raw_config.update(config_dict)
+            cls._deep_update(raw_config, config_dict)
+        # [systemd] is for xctrl, which checks it; the app ignores the whole section
+        raw_config.pop("systemd", None)
         try:
             instance = xconf.from_dict(cls, raw_config)
         except (xconf.UnexpectedDataError, xconf.MissingValueError) as e:
@@ -96,7 +151,7 @@ class NDJSONLogFormatter(MagAOXLogFormatter):
 
 def init_logging(logger : logging.Logger, destination, temporary_log_path, console_log_level, file_log_level, all_verbose):
     root = logging.getLogger()
-    root.setLevel(logging.INFO)
+    root.setLevel(logging.WARN)
     if all_verbose:
         file_log_level = console_log_level = logging.DEBUG
         logger = root
@@ -149,6 +204,32 @@ class IndiDeviceHandler(logging.Handler):
         if self.device.connected:
             self.device.connection.send(messages.Message(message=msg, device=self.device.name, timestamp=datetime.datetime.now(timezone.utc)))
 
+# XDevice announces itself to indiserver with "start NAME PID" and "alive NAME PID" lines on its control FIFO
+class XIndiFifoConnection(transports.IndiFifoConnection):
+    """FIFO transport for the MagAO-X indiserver."""
+
+    def _register_with_indiserver(self):
+        # XDevice announces instead, after locking its PID file and emptying the input FIFO
+        pass
+
+    def drain_input(self):
+        """Discard whatever a previous instance left in the input FIFO, return the number of bytes discarded."""
+        fd = self.input_pipe.fileno()
+        n = 0
+        os.set_blocking(fd, False)
+        try:
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                n += len(chunk)
+        except BlockingIOError:
+            pass
+        finally:
+            os.set_blocking(fd, True)
+        return n
+
+
 class XDevice(Device):
     prefix_dir : str  = "/opt/MagAOX"
     logs_dir : str = "logs"
@@ -157,6 +238,18 @@ class XDevice(Device):
     log : logging.Logger
     config : BaseConfig
     log_file_name : str
+    _shutdown_requested : bool
+    _prev_sigterm_handler : typing.Any
+    _client_lock : threading.Lock
+    _client_resubscribe : bool
+    _client_pending : set
+    _client_retry_delay : float
+    _client_next_retry : float
+    indiserver_announce_interval_sec : float = 5.0  # between "alive" announcements to indiserver, 0 disables
+    _indi_ctrl_path : str
+    _indi_announced : bool
+    _indi_announce_time : float
+    _indi_gate_end : float  # NewProperty messages are ignored until indiserver greets us or this time
 
     @classmethod
     def get_default_config_prefix(cls):
@@ -168,12 +261,10 @@ class XDevice(Device):
         # needed before config is loaded, so only cls attributes
         return cls.get_default_config_prefix() + cls.__name__ + ".conf"
 
+    # overrides the superclass class attribute with a read-only property referencing BaseConfig.sleep_interval_sec
     @property
     def sleep_interval_sec(self):
-        '''Sleep between executions of loop()
-
-        Note this overrides the superclass class attribute with a read-only property
-        referencing the config via `BaseConfig.sleep_interval_sec`'''
+        """Sleep between executions of loop()."""
         return self.config.sleep_interval_sec
 
     @classmethod
@@ -209,6 +300,21 @@ class XDevice(Device):
         atexit.register(self._telem_file.close)
         self.log.info(f"Telemetrying to {telem_file_path}")
 
+    def _sigterm_handler(self, sig, frame):
+        self.log.info("Caught signal %s; clean shutdown requested", signal.strsignal(sig))
+        self._shutdown_requested = True
+
+    def _install_signal_handlers(self):
+        # systemd stops services with SIGTERM: shut down cleanly
+        self._prev_sigterm_handler = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, self._sigterm_handler)
+
+    def _restore_signal_handlers(self):
+        try:
+            signal.signal(signal.SIGTERM, self._prev_sigterm_handler)
+        except Exception:
+            self.log.exception("Failed to restore SIGTERM handler")
+
     def telem(self, event : str, message : typing.Union[str, dict[str, typing.Any]]):
         current_ts_str = datetime.datetime.now().isoformat() + "000"  # zeros for consistency with MagAO-X timestamps with ns
         payload = {
@@ -227,11 +333,41 @@ class XDevice(Device):
     def __del__(self):
         self._telem_file.close()
 
+    # [indiserver] f in is{MAGAOX_ROLE}.conf if set, else indiserver.ctrl with the driver FIFOs, the indiserver default
+    @classmethod
+    def _get_indiserver_ctrl_path(cls):
+        """Return the path of the indiserver control FIFO."""
+        import configparser
+        role = os.environ.get("MAGAOX_ROLE", "")
+        if role:
+            conf_path = os.path.join(cls.prefix_dir, cls.config_dir, f"is{role}.conf")
+            try:
+                cp = configparser.ConfigParser()
+                cp.read(conf_path)
+                path = cp.get("indiserver", "f", fallback=None)
+                if path:
+                    return path
+            except Exception:
+                pass
+        return os.path.join(cls.prefix_dir, "drivers", "fifos", "indiserver.ctrl")
+
     def __init__(self, name, config, *args, verbose=False, all_verbose=False, **kwargs):
         self._startup_time = datetime.datetime.now(timezone.utc)
         fifos_root = self.prefix_dir + "/drivers/fifos"
-        super().__init__(name, *args, connection_class=partial(transports.IndiFifoConnection, name=name, fifos_root=fifos_root), **kwargs)
+        conn_kwargs = dict(name=name, fifos_root=fifos_root)
+        super().__init__(name, *args, connection_class=partial(XIndiFifoConnection, **conn_kwargs), **kwargs)
+        self._indi_ctrl_path = self._get_indiserver_ctrl_path()
+        self._indi_announced = False
+        self._indi_announce_time = 0.0
+        self._indi_gate_end = 0.0
         self.config = config
+        self._shutdown_requested = False
+        self._prev_sigterm_handler = signal.SIG_DFL
+        self._client_lock = threading.Lock()  # guards _client_pending and its retry timing
+        self._client_resubscribe = False  # re-send all watched-property requests from the main loop
+        self._client_pending = set()  # watched (device, name) interests deleted and not yet defined again
+        self._client_retry_delay = 0.0
+        self._client_next_retry = 0.0
         self._init_logs(verbose, all_verbose)
         self._init_telem()
 
@@ -255,11 +391,159 @@ class XDevice(Device):
                         log.error(f"Found process ID {pid}: {proc.cmdline()} [{proc.status()}]")
                         sys.exit(1)
         log.debug(f"Writing PID file with PID {thisproc.pid}")
-        subprocess.check_call(["sudo", "/opt/MagAOX/bin/write_magaox_pidfile", str(thisproc.pid), self.name])
+        # the name becomes a directory name in the helper: only a plain app name is allowed
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.name):
+            log.error(f"Invalid app name {self.name!r}, not writing a PID file")
+            sys.exit(1)
+        # fixed absolute path, no shell, and the arguments are the pid and the checked name
+        subprocess.check_call(["/opt/MagAOX/bin/write_magaox_pidfile", str(thisproc.pid), self.name])  # nosec B603
+
+    def handle_message(self, message : messages.IndiMessage):
+        # A getProperties without a property name may come from a restarted indiserver, which no
+        # longer knows what we watch, so re-send the client's requests from the main loop.
+        # It also greets this instance after its start announcement.
+        if (
+            isinstance(message, messages.GetProperties)
+            and message.name is None
+            and message.device in (None, self.name)
+        ):
+            self._client_resubscribe = True
+            self._indi_gate_end = 0.0
+        elif (
+            isinstance(message, typing.get_args(messages.IndiNewMessage))
+            and time.monotonic() < self._indi_gate_end
+        ):
+            self.log.info("Ignoring %s.%s sent before indiserver greeted this instance", message.device, message.name)
+            return
+        super().handle_message(message)
+
+    # "start" once when the input FIFO has been emptied, so indiserver registers us or resets its session with a
+    # previous instance, "alive" periodically so a restarted indiserver registers us again
+    def _announce(self, verb):
+        """Write "verb name pid" to the indiserver control FIFO without blocking, return True if written."""
+        self._indi_announce_time = time.monotonic()
+        line = f"{verb} {self.name} {os.getpid()}\n".encode()
+        try:
+            fd = os.open(self._indi_ctrl_path, os.O_WRONLY | os.O_NONBLOCK)
+            try:
+                ok = os.write(fd, line) == len(line)
+            finally:
+                os.close(fd)
+            err = None
+        except OSError as e:
+            ok, err = False, e
+        # log only changes, a missing indiserver would otherwise be logged every time
+        if ok != self._indi_announced or verb == "start":
+            if ok:
+                self.log.info("Announced %s on indiserver control FIFO %s", verb, self._indi_ctrl_path)
+            else:
+                self.log.info("Could not announce %s on indiserver control FIFO %s: %s", verb, self._indi_ctrl_path, err)
+        self._indi_announced = ok
+        return ok
+
+    def _indiserver_upkeep(self):
+        if self.indiserver_announce_interval_sec > 0 and time.monotonic() - self._indi_announce_time >= self.indiserver_announce_interval_sec:
+            self._announce("alive")
+
+    def _client_interests(self):
+        # purepyindi2's IndiClient records the (device, name) pairs passed to get_properties() here
+        return tuple(getattr(self.client, '_interested_properties', ()))
+
+    def _handle_client_message(self, message : messages.IndiDefSetDelMessage):
+        """Mark watched properties of a deleted device as not received, and received again once defined."""
+        if isinstance(message, messages.DelProperty):
+            matches = [
+                (dev, name) for dev, name in self._client_interests()
+                if dev == message.device and (message.name is None or name in (constants.ALL, message.name))
+            ]
+            if matches:
+                with self._client_lock:
+                    self._client_pending.update(matches)
+                    self._client_retry_delay = 0.0
+                    self._client_next_retry = 0.0
+        elif isinstance(message, typing.get_args(messages.IndiDefMessage)):
+            with self._client_lock:
+                self._client_pending.discard((message.device, message.name))
+                self._client_pending.discard((message.device, constants.ALL))
+
+    def _send_client_get_properties(self, interests):
+        for dev, name in interests:
+            try:
+                self.client.connection.send(messages.GetProperties(
+                    device=None if dev is constants.ALL else dev,
+                    name=None if name is constants.ALL else name,
+                ))
+            except Exception:
+                self.log.exception("Failed to send getProperties for %s.%s", dev, name)
+
+    # deleted ones are re-requested with backoff (1 s doubling to 60 s) until they are defined again
+    def _resubscribe_client(self):
+        """Re-send all watched-property requests after a generic getProperties."""
+        if not self.connected:
+            return
+        if self._client_resubscribe:
+            self._client_resubscribe = False
+            self._send_client_get_properties(self._client_interests())
+            return
+        now = time.monotonic()
+        with self._client_lock:
+            if not self._client_pending or now < self._client_next_retry:
+                return
+            pending = tuple(self._client_pending)
+            self._client_retry_delay = min(max(1.0, 2 * self._client_retry_delay), 60.0)
+            self._client_next_retry = now + self._client_retry_delay
+        self._send_client_get_properties(pending)
+
+    def unlock_pid_file(self):
+        pid_file = self.prefix_dir + f"/sys/{self.name}/pid"
+        try:
+            os.remove(pid_file)
+            self.log.info("PID file removed: %s", pid_file)
+        except FileNotFoundError:
+            # Already cleaned up (or never created) is fine.
+            pass
+        except Exception:
+            self.log.exception("Failed to remove PID file %s", pid_file)
 
     def main(self):
         self.lock_pid_file()
-        super().main()
+        try:
+            # only now that no other instance runs, empty our input FIFO and tell indiserver
+            # this is a new instance, it greets us with a getProperties
+            ndrained = self.connection.drain_input()
+            if ndrained:
+                self.log.info("Discarded %d bytes of INDI input sent to a previous instance", ndrained)
+            if self._announce("start"):
+                self._indi_gate_end = time.monotonic() + 10
+            super().main()
+        finally:
+            self.unlock_pid_file()
+
+    def run(self):
+        self.client = client.IndiClient()
+        self.client.connect()
+        self.client.register_callback(self._handle_client_message)
+        self._install_signal_handlers()
+        try:
+            self.setup()
+            self.send_all_properties()
+            self._setup_complete = True
+            # startup is complete; under systemd the watchdog applies from here on
+            sd_notify("READY=1")
+
+            while (
+                self.connection.status is constants.ConnectionStatus.CONNECTED
+                and not self._shutdown_requested
+            ):
+                # Tied to the app loop by design: if loop() blocks, systemd's watchdog restarts us.
+                sd_notify("WATCHDOG=1")
+                self._indiserver_upkeep()
+                self._resubscribe_client()
+                self._wrap_loop()
+                time.sleep(self.sleep_interval_sec)
+        finally:
+            sd_notify("STOPPING=1")
+            self._restore_signal_handlers()
 
     @classmethod
     def console_app(cls):

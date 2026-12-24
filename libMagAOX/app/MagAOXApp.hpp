@@ -34,6 +34,7 @@
 #include "../logger/logManager.hpp"
 
 #include "../sys/thSetuid.hpp"
+#include "../sys/sdNotify.hpp"
 
 #include "stateCodes.hpp"
 #include "indiDriver.hpp"
@@ -411,6 +412,9 @@ class MagAOXApp : public application
                          void *ucont        ///< [in] ignored by MagAOXApp
     );
 
+    std::string m_indiserver_ctrl_fifo{
+        "" }; ///< INDI server control FIFO this app announces itself on, default indiserver.ctrl with the driver FIFOs
+
     ///@} -- Signal Handling
 
     /** \name Privilege Management
@@ -503,6 +507,18 @@ class MagAOXApp : public application
     std::string pidFileName; ///< The name of the PID file
 
     pid_t m_pid{ 0 }; ///< This process's PID
+
+    /// Attempt to create status directory for PID file
+
+    /** call mkdir("/opt/MagAOX/sys/<m_configName>/") with appropriate permissions and ownership
+     *
+     * Called by lockPID() below
+     *
+     * \returns 0 on success.
+     * \returns -1 on any error
+     */
+
+    int mkStatusDir();
 
     /// Attempt to lock the PID by writing it to a file. Fails if a process is already running with the same config
     /// name.
@@ -663,6 +679,11 @@ class MagAOXApp : public application
     /// Mutex for locking INDI communications.
     std::mutex m_indiMutex;
 
+    /// A wrapper for the INDI server ctrl FIFO name; used by m_indiDriver
+    const std::string &indiserver_ctrl_fifo() const
+    {
+        return m_indiserver_ctrl_fifo;
+    }
     /// Mutex for locking INDI callback maps and per-entry callback state.
     /** Lock ordering policy:
       * 1) Prefer never holding both m_indiMutex and m_indiCallBackMutex at the same time.
@@ -723,10 +744,25 @@ class MagAOXApp : public application
     /// Full path name of the INDI driver output FIFO.
     std::string m_driverOutName;
 
-    /// Full path name of the INDI driver control FIFO.
-    /** This is currently only used to signal restarts.
+    /// Seconds between "alive" announcements on the INDI server control FIFO, 0 disables them.
+    double m_indiAnnounceInterval{ 5 };
+
+    /// When this instance last announced itself on the INDI server control FIFO.
+    std::chrono::steady_clock::time_point m_indiAnnounceTime;
+
+    /// True if the last announcement on the INDI server control FIFO was written.
+    bool m_indiAnnounced{ false };
+
+    /// True from a written "start" announcement until indiserver greets this instance with a getProperties.
+    /** NewProperty requests are ignored meanwhile, they were sent to a previous instance.
      */
-    std::string m_driverCtrlName;
+    std::atomic<bool> m_indiGated{ false };
+
+    /// When m_indiGated stops applying, in case indiserver never greets this instance.
+    std::chrono::steady_clock::time_point m_indiGateEnd;
+
+    /// INDI messages dropped as of the last check because indiserver was not reading the output FIFO.
+    uint64_t m_indiOutputDrops{ 0 };
 
   public:
     /// Create a standard R/W INDI Text property with target and current elements.
@@ -969,6 +1005,22 @@ class MagAOXApp : public application
      */
     int startINDI();
 
+    /// Announce this instance to the INDI server on its control FIFO
+    /** Writes "verb configName pid" without blocking.  "start" is sent once by startINDI, after the input FIFO
+     * is emptied, so indiserver registers this driver or resets its session with a previous instance.  "alive" is
+     * sent every m_indiAnnounceInterval seconds so a restarted indiserver registers this driver again.
+     *
+     * \returns 0 if written
+     * \returns -1 if not, e.g. when no indiserver is reading the control FIFO
+     */
+    int announceINDI( const std::string &verb /**< [in] "start" or "alive" */ );
+
+    /// Periodic INDI server upkeep, called from the main loop
+    /** Announces "alive" every m_indiAnnounceInterval seconds and logs any INDI messages dropped since the last
+     * call because indiserver was not reading the output FIFO.
+     */
+    void indiServerUpkeep();
+
   public:
     void sendGetPropertySetList( bool all = false );
 
@@ -1002,6 +1054,14 @@ class MagAOXApp : public application
      * \todo handle errors, are they FATAL?
      */
     void handleSetProperty( const pcf::IndiProperty &ipRecv /**< [in] The property being changed. */ );
+
+    /// Handler for the del INDI property notification
+    /** Marks the registered SetProperty subscriptions for the deleted device, or only the named property if one is
+     * given, as not received, so the main loop re-requests them through sendGetPropertySetList.
+     *
+     * This is called by m_indiDriver's indiDriver::handleDelProperty.
+     */
+    void handleDelProperty( const pcf::IndiProperty &ipRecv /**< [in] The property being deleted. */ );
 
   protected:
     /// Update an INDI property element value if it has changed.
@@ -1357,12 +1417,6 @@ class MagAOXApp : public application
      */
     std::string driverOutName();
 
-    /// Get the INDI control FIFO file name
-    /**
-     * \returns the current value of m_driverCtrlName
-     */
-    std::string driverCtrlName();
-
     ///@} --Member Accessors
 };
 
@@ -1585,6 +1639,29 @@ void MagAOXApp<_useINDI>::setupBasicConfig() // virtual
         "ignore_git", "", "ignore-git", argType::True, "", "", false, "bool", "set to true to ignore git "
         "status to prevent the fsm_alert" );
 
+    config.add( "indiserver_ctrl_fifo",
+                "",
+                "indiserver-ctrl-fifo",
+                argType::Required,
+                "",
+                "indiserver_ctrl_fifo",
+                false,
+                "string",
+                "INDI server control FIFO this driver announces itself on with [start name pid] at startup and"
+                " [alive name pid] periodically.  Default is indiserver.ctrl in the driver FIFO directory, which is"
+                " also the indiserver default; if set it should match [indiserver.f] in is*.conf" );
+
+    config.add( "indiserver_announce_interval",
+                "",
+                "indiserver-announce-interval",
+                argType::Required,
+                "",
+                "indiserver_announce_interval",
+                false,
+                "double",
+                "Seconds between [alive name pid] announcements on the INDI server control FIFO, so a restarted"
+                " indiserver registers this driver again.  0 disables them.  Default is 5." );
+
     // Logger Stuff
     m_log.setupConfig( config );
 
@@ -1657,6 +1734,9 @@ void MagAOXApp<_useINDI>::loadBasicConfig() // virtual
     //--------- Ignore Git State --------//
     bool ig{ false };
     config( ig, "ignore_git" );
+
+    config( m_indiserver_ctrl_fifo, "indiserver_ctrl_fifo" );
+    config( m_indiAnnounceInterval, "indiserver_announce_interval" );
 
     if( !ig && m_gitAlert )
     {
@@ -1752,7 +1832,8 @@ void MagAOXApp<_useINDI>::checkConfig() // virtual
     {
         for( auto it = config.m_unusedConfigs.begin(); it != config.m_unusedConfigs.end(); ++it )
         {
-            if( it->second.used == true )
+            // [systemd] is for xctrl, which checks it; the app ignores the whole section
+            if( it->second.used == true || it->second.section == "systemd" )
             {
                 continue;
             }
@@ -1954,12 +2035,27 @@ int MagAOXApp<_useINDI>::execute() // virtual
         }
     }
 
+    // Tell systemd, if it started us, that startup is complete; the watchdog applies from here on
+    if( m_shutdown == 0 )
+    {
+        sys::sdNotify( "READY=1" );
+    }
+
     // We have to wait for power status to become available
     if( m_powerMgtEnabled && m_shutdown == 0 )
     {
         int nwaits = 0;
         while( m_powerState < 0 && !m_shutdown )
         {
+            // notify the systemd watchdog
+            sys::sdNotify( "WATCHDOG=1" );
+
+            // the power state comes through indiserver, which must know us
+            if( m_useINDI )
+            {
+                indiServerUpkeep();
+            }
+
             sleep( 1 );
             if( m_powerState < 0 )
             {
@@ -1983,11 +2079,11 @@ int MagAOXApp<_useINDI>::execute() // virtual
             #endif // clang-format on
         }
 
-        if( m_powerState > 0 )
+        if( m_powerState > 0 && !m_shutdown )
         {
             state( stateCodes::POWERON );
         }
-        else
+        else if( !m_shutdown )
         {
             m_powerOnCounter = 0;
             state( stateCodes::POWEROFF );
@@ -2083,8 +2179,8 @@ int MagAOXApp<_useINDI>::execute() // virtual
             #endif // clang-format on
         }
 
-        /** \todo Need a heartbeat update here.
-         */
+        // notify the systemd watchdog
+        sys::sdNotify( "WATCHDOG=1" );
 
         if( m_useINDI )
         {
@@ -2093,6 +2189,9 @@ int MagAOXApp<_useINDI>::execute() // virtual
             // And handles cases where we miss a Def becuase the other driver wasn't started up
             // when we sent our Get.
             sendGetPropertySetList( false ); // Only does anything if it needs to be done.
+
+            // Keep indiserver aware of us, and note any messages it was too slow to take.
+            indiServerUpkeep();
         }
 
         // This is purely to make sure INDI is up to date in case
@@ -2110,6 +2209,9 @@ int MagAOXApp<_useINDI>::execute() // virtual
              ++testTimesThrough; // LCOV_EXCL_LINE
         #endif // clang-format on
     }
+
+    // Tell systemd, if it started us, that we are shutting down on purpose
+    sys::sdNotify( "STOPPING=1" );
 
     if( appShutdown() < 0 )
     {
@@ -2295,6 +2397,12 @@ void MagAOXApp<_useINDI>::_handlerSigTerm( int signum, siginfo_t *siginf, void *
     m_self->handlerSigTerm( signum, siginf, ucont );
 }
 
+static std::string sigabbrev( int sig )
+{
+    char *p = (char *)sigabbrev_np( sig );
+    return std::string( "SIG" ) + ( p ? p : "<unknown>" );
+}
+
 template <bool _useINDI>
 void MagAOXApp<_useINDI>::handlerSigTerm( int        signum,
                                           siginfo_t *siginf __attribute__( ( unused ) ),
@@ -2303,6 +2411,7 @@ void MagAOXApp<_useINDI>::handlerSigTerm( int        signum,
     m_shutdown = 1;
 
     std::string signame;
+#if 0
     switch( signum )
     {
     case SIGTERM:
@@ -2317,6 +2426,8 @@ void MagAOXApp<_useINDI>::handlerSigTerm( int        signum,
     default:
         signame = "OTHER";
     }
+#endif // 0
+    signame += sigabbrev( signum );
 
     std::string logss = "Caught signal ";
     logss += signame;
@@ -2367,11 +2478,11 @@ int MagAOXApp<_useINDI>::setEuidReal()
 }
 
 template <bool _useINDI>
-int MagAOXApp<_useINDI>::lockPID()
+int MagAOXApp<_useINDI>::mkStatusDir()
 {
-    m_pid = getpid();
-
     std::string statusDir = m_sysPath;
+    statusDir += "/";
+    statusDir += m_configName;
 
     // Get the maximum privileges available
     elevatedPrivileges elPriv( this );
@@ -2393,7 +2504,20 @@ int MagAOXApp<_useINDI>::lockPID()
                                                      strerror( errno ) } );
         }
     }
+    return 0;
+}
 
+template <bool _useINDI>
+int MagAOXApp<_useINDI>::lockPID()
+{
+    if (mkStatusDir()) { return -1; }
+
+    m_pid = getpid();
+
+    // Get the maximum privileges available
+    elevatedPrivileges elPriv( this );
+
+    std::string statusDir = m_sysPath;
     statusDir += "/";
     statusDir += m_configName;
 
@@ -3332,7 +3456,11 @@ int MagAOXApp<_useINDI>::createINDIFIFOS()
 
     m_driverInName = driverFIFOPath + "/" + configName() + ".in";
     m_driverOutName = driverFIFOPath + "/" + configName() + ".out";
-    m_driverCtrlName = driverFIFOPath + "/" + configName() + ".ctrl";
+
+    if( m_indiserver_ctrl_fifo == "" )
+    {
+        m_indiserver_ctrl_fifo = driverFIFOPath + "/indiserver.ctrl";
+    }
 
     // Get max permissions
     elevatedPrivileges elPriv( this );
@@ -3354,19 +3482,6 @@ int MagAOXApp<_useINDI>::createINDIFIFOS()
 
     errno = 0;
     if( mkfifo( m_driverOutName.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP ) != 0 )
-    {
-        if( errno != EEXIST )
-        {
-            umask( prev );
-            // euidReal();
-            log<software_critical>( { __FILE__, __LINE__, errno, 0, "mkfifo failed" } );
-            log<text_log>( "Failed to create ouput FIFO.", logPrio::LOG_CRITICAL );
-            return -1;
-        }
-    }
-
-    errno = 0;
-    if( mkfifo( m_driverCtrlName.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP ) != 0 )
     {
         if( errno != EEXIST )
         {
@@ -3431,6 +3546,13 @@ int MagAOXApp<_useINDI>::startINDI()
         return -1;
     }
 
+    //======= Tell indiserver this is a new instance, it greets us with a getProperties
+    if( announceINDI( "start" ) == 0 )
+    {
+        m_indiGateEnd = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+        m_indiGated = true;
+    }
+
     //======= Now we start talkin'
     m_indiDriver->activate();
     log<indidriver_start>();
@@ -3438,6 +3560,66 @@ int MagAOXApp<_useINDI>::startINDI()
     sendGetPropertySetList( true );
 
     return 0;
+}
+
+template <bool _useINDI>
+int MagAOXApp<_useINDI>::announceINDI( const std::string &verb )
+{
+    std::string msg = verb + " " + m_configName + " " + std::to_string( getpid() ) + "\n";
+
+    m_indiAnnounceTime = std::chrono::steady_clock::now();
+
+    errno  = 0;
+    int fd = open( m_indiserver_ctrl_fifo.c_str(), O_WRONLY | O_NONBLOCK );
+    bool ok = fd >= 0 && write( fd, msg.c_str(), msg.size() ) == (ssize_t)msg.size();
+    int  en = errno;
+    if( fd >= 0 )
+    {
+        close( fd );
+    }
+
+    // Log only changes, a missing indiserver would otherwise be logged every time.
+    if( ok != m_indiAnnounced || verb == "start" )
+    {
+        if( ok )
+        {
+            log<text_log>( "announced " + verb + " on INDI server control FIFO " + m_indiserver_ctrl_fifo );
+        }
+        else
+        {
+            log<text_log>( "could not announce " + verb + " on INDI server control FIFO " + m_indiserver_ctrl_fifo +
+                               ": " + strerror( en ),
+                           logPrio::LOG_NOTICE );
+        }
+    }
+    m_indiAnnounced = ok;
+
+    return ok ? 0 : -1;
+}
+
+template <bool _useINDI>
+void MagAOXApp<_useINDI>::indiServerUpkeep()
+{
+    if( !m_useINDI || m_indiDriver == nullptr )
+    {
+        return;
+    }
+
+    if( m_indiAnnounceInterval > 0 &&
+        std::chrono::steady_clock::now() - m_indiAnnounceTime >=
+            std::chrono::duration<double>( m_indiAnnounceInterval ) )
+    {
+        announceINDI( "alive" );
+
+        uint64_t drops = m_indiDriver->outputDrops();
+        if( drops != m_indiOutputDrops )
+        {
+            log<text_log>( "dropped " + std::to_string( drops - m_indiOutputDrops ) +
+                               " INDI messages because indiserver was not reading " + m_driverOutName,
+                           logPrio::LOG_WARNING );
+            m_indiOutputDrops = drops;
+        }
+    }
 }
 
 template <bool _useINDI>
@@ -3553,6 +3735,9 @@ void MagAOXApp<_useINDI>::handleGetProperties( const pcf::IndiProperty &ipRecv )
     // Send all properties if requested.
     if( !ipRecv.hasValidName() )
     {
+        // indiserver has greeted this instance, what follows is meant for it
+        m_indiGated = false;
+
         std::vector<pcf::IndiProperty *> propsToSend;
 
         { //mutex scope
@@ -3626,6 +3811,14 @@ void MagAOXApp<_useINDI>::handleNewProperty( const pcf::IndiProperty &ipRecv )
     if( m_indiDriver == nullptr )
         return;
 
+    // Ignore requests sent to a previous instance, until indiserver greets this one
+    if( m_indiGated && std::chrono::steady_clock::now() < m_indiGateEnd )
+    {
+        log<text_log>( "ignoring NewProperty " + ipRecv.createUniqueKey() + " sent before indiserver greeted this instance",
+                       logPrio::LOG_NOTICE );
+        return;
+    }
+
     int ( *callBack )( void *, const pcf::IndiProperty & ) = nullptr;
     {
         std::lock_guard<std::mutex> lock( m_indiCallBackMutex );
@@ -3648,6 +3841,34 @@ void MagAOXApp<_useINDI>::handleNewProperty( const pcf::IndiProperty &ipRecv )
     log<software_debug>( { __FILE__, __LINE__, "NewProperty callback null for " + ipRecv.createUniqueKey() } );
 
     return;
+}
+
+template <bool _useINDI>
+void MagAOXApp<_useINDI>::handleDelProperty( const pcf::IndiProperty &ipRecv )
+{
+    if( !m_useINDI || !ipRecv.hasValidDevice() )
+    {
+        return;
+    }
+
+    { //mutex scope
+        std::lock_guard<std::mutex> lock( m_indiCallBackMutex );
+
+        for( auto &cb : m_indiSetCallBacks )
+        {
+            pcf::IndiProperty *prop = cb.second.property;
+
+            if( prop == nullptr || prop->getDevice() != ipRecv.getDevice() ||
+                ( ipRecv.hasValidName() && prop->getName() != ipRecv.getName() ) )
+            {
+                continue;
+            }
+
+            cb.second.m_defReceived = false;
+            resetIndiSetPropertyRetry( cb.second );
+            m_allDefsReceived = false;
+        }
+    } //mutex scope
 }
 
 template <bool _useINDI>
@@ -4217,12 +4438,6 @@ template <bool _useINDI>
 std::string MagAOXApp<_useINDI>::driverOutName()
 {
     return m_driverOutName;
-}
-
-template <bool _useINDI>
-std::string MagAOXApp<_useINDI>::driverCtrlName()
-{
-    return m_driverCtrlName;
 }
 
 #ifdef XWCTEST_NAMESPACE

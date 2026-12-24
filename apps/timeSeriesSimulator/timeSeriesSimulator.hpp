@@ -83,6 +83,13 @@ protected:
   int n_gizmos = 2;
   double gizmoTimeToTarget = 1;
 
+  // For testing the systemd startup timeout (TimeoutStartSec)
+  // - A positive value here, in seconds, delays the end of appStartup(),
+  //   and so READY=1 to systemd.  The delay emulates a slow-starting
+  //   process e.g. that must wait for a device to start, initialize,
+  //   and/or connect to the process
+  unsigned int m_startup_delay{0};
+
 public:
   /// Default c'tor.
   timeSeriesSimulator();
@@ -147,12 +154,19 @@ timeSeriesSimulator::timeSeriesSimulator() : MagAOXApp(MAGAOX_CURRENT_SHA1, MAGA
 
 void timeSeriesSimulator::setupConfig()
 {
+   config.add("startup_delay", "", "startup_delay", mx::app::argType::Required, "", "startup_delay", false, "int"
+, "Delay to sleep at end of process startup, seconds; default=0,"
+  " which prevents any such delay.  This parameter is used for testing"
+  " systemd behavior with slow-starting processes.  A delay longer than"
+  " the startup timeout ([systemd] timeoutStartSec, default 120s)"
+  " makes systemd stop this process and start it again.");
 }
 
 int timeSeriesSimulator::loadConfigImpl(mx::app::appConfigurator &_config)
 {
-    static_cast<void>(_config);
-    return 0;
+   _config(m_startup_delay, "startup_delay");
+
+  return 0;
 }
 
 void timeSeriesSimulator::loadConfig()
@@ -215,6 +229,15 @@ int timeSeriesSimulator::appStartup()
   startTimeSec = mx::sys::get_curr_time();
   updateVals();
   state(stateCodes::READY);
+
+  // Startup delsy; refer to help text above for startup_delay config
+  unsigned int seconds = m_startup_delay;
+  while (seconds > 0)
+  {
+    std::cerr << "Sleeping for " << seconds << 's' << std::endl;
+    seconds = sleep(seconds);
+  }
+
   return 0;
 }
 
