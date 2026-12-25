@@ -6,6 +6,7 @@
 #include "../../app/dev/dmTiming.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "../generated/logVerify.hpp"
 
 namespace libXWCTest
 {
@@ -129,8 +130,11 @@ TEST_CASE( "DM timing telemetry preserves controller-local populations", "[dmTim
     const auto                summary = sampleSummary();
     telem_dmtimings::messageT message( summary );
     auto                      buffer = envelope( message );
-    REQUIRE( telem_dmtimings::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+    REQUIRE( telem_dmtimings::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                      flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_dmtimings::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( eventCodeName( telem_dmtimings::eventCode ) == "telem_dmtimings" );
     auto       *payload = message.builder.GetBufferPointer();
     const auto *record  = GetTelem_dmtimings_fb( payload );
@@ -364,7 +368,9 @@ TEST_CASE( "DM timing telemetry distinguishes availability and rejects malformed
         sdk.count       = 1;
         telem_dmtimings::messageT message( summary );
         auto                      buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmtimings::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         auto *payload = message.builder.GetBufferPointer();
         REQUIRE( project<int>( "state", payload ) == int( state ) );
         REQUIRE_FALSE( project<bool>( "sdk_valid", payload ) );
@@ -406,17 +412,22 @@ TEST_CASE( "DM timing telemetry distinguishes availability and rejects malformed
 
         telem_dmtimings::messageT message( summary );
         auto                      buffer = envelope( message );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmtimings::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     telem_dmtimings::messageT message( sampleSummary() );
     auto                      buffer = envelope( message );
-    REQUIRE_FALSE( telem_dmtimings::verify( buffer, 1 ) );
+    REQUIRE_FALSE( telem_dmtimings::verify( flatlogs::logHeader::messageBuffer( buffer ), 1 ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmtimings::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
     flatlogs::bufferPtrT absent;
-    REQUIRE_FALSE( telem_dmtimings::verify( absent, 0 ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmtimings::eventCode, nullptr ) );
+    REQUIRE_FALSE( telem_dmtimings::verify( nullptr, 0 ) );
+    logEntryRecord noEntry;
+    REQUIRE_FALSE( verifyLogEntry( telem_dmtimings::eventCode, noEntry ) );
 }
 
 /// Accept complete legacy/current metric sets in any order while rejecting missing, duplicated and unknown identifiers.
@@ -536,7 +547,9 @@ TEST_CASE( "DM timing telemetry verifies the stable metric set", "[dmTimingTelem
 
         builder.Finish( record.Finish() );
         auto buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) ==
+        REQUIRE( logVerify( telem_dmtimings::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) ==
                  ( variant <= 1 || variant == 7 || variant == 10 || variant == 14 || variant == 18 ) );
 
         if( variant <= 1 )
@@ -652,7 +665,9 @@ TEST_CASE( "DM delivery telemetry preserves sparse and clock qualification", "[d
 
         telem_dmtimings::messageT message( summary );
         auto                      buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmtimings::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         const auto *payload = message.builder.GetBufferPointer();
         const auto *record  = GetTelem_dmtimings_fb( payload );
         REQUIRE( record->delivery_quality() != nullptr );
@@ -731,7 +746,9 @@ TEST_CASE( "DM delivery telemetry accepts real engine qualification and expirati
     REQUIRE( summary.metrics[size_t( Metric::deliveryBracket )].mean == Approx( 0.2e-6 ) );
     telem_dmtimings::messageT message( summary );
     auto                      buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmtimings::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto          json = telem_dmtimings::msgJSON( message.builder.GetBufferPointer(),
                                                 message.builder.GetSize(),
                                                 reinterpret_cast<const uint8_t *>( telem_dmtimings_bfbs ),
@@ -745,7 +762,9 @@ TEST_CASE( "DM delivery telemetry accepts real engine qualification and expirati
     timing.update( base + 3000000000LL );
     telem_dmtimings::messageT expired( timing.summary() );
     buffer = envelope( expired );
-    REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmtimings::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( timing.summary().metrics[size_t( Metric::deliveryLower )].count == 0 );
     REQUIRE( timing.summary().delivery.total.qualified == 3 );
     REQUIRE( timing.summary().delivery.delta.attempted == 0 );
@@ -874,7 +893,9 @@ TEST_CASE( "DM delivery telemetry rejects malformed qualification", "[dmTimingTe
 
         telem_dmtimings::messageT message( summary );
         auto                      buffer = envelope( message );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmtimings::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -898,7 +919,9 @@ TEST_CASE( "DM delivery telemetry distinguishes missing tables from legacy recor
         }
 
         auto buffer = envelope( message );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmtimings::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     for( const auto count : { 12, 13, 18, 20, 24 } )
@@ -922,7 +945,9 @@ TEST_CASE( "DM delivery telemetry distinguishes missing tables from legacy recor
         record.add_delta( delta );
         builder.Finish( record.Finish() );
         auto buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_dmtimings::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmtimings::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         REQUIRE( telem_dmtimings::msgString( builder.GetBufferPointer(), builder.GetSize() )
                      .find( "delivery_quality=unavailable" ) != std::string::npos );
         REQUIRE_FALSE( project<bool>( "delivery_enabled", builder.GetBufferPointer() ) );
@@ -939,7 +964,9 @@ TEST_CASE( "Syncopation telemetry preserves ordered primary excursions", "[dmTim
     const auto              summary = pairSummary();
     telem_dmsynco::messageT message( 0, 2, 500000, 0, 0, 0, 0, 0, 0, {}, {}, summary );
     auto                    buffer = envelope( message );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto       *payload = message.builder.GetBufferPointer();
     const auto *primary = GetTelem_dmsynco_fb( payload )->primary_timing();
     const auto *pairs   = primary->interval_pairs();
@@ -1042,7 +1069,9 @@ TEST_CASE( "Syncopation primary pair telemetry preserves legacy and sparse avail
         }
 
         auto buffer = envelope( message );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         auto       *payload = message.builder.GetBufferPointer();
         const auto *primary = GetTelem_dmsynco_fb( payload )->primary_timing();
         const auto  text    = telem_dmsynco::msgString( payload, message.builder.GetSize() );
@@ -1133,7 +1162,9 @@ TEST_CASE( "Syncopation primary pair telemetry rejects malformed populations", "
 
         telem_dmsynco::messageT message( 0, 2, 500000, 0, 0, 0, 0, 0, 0, {}, {}, summary );
         auto                    buffer = envelope( message );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 

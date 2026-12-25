@@ -44,8 +44,8 @@ struct telem_alignloop : public flatbuffer_log
     };
 
     /// Verify a serialized alignment loop record.
-    static bool verify( flatlogs::bufferPtrT &logBuff, /**< [in] complete flatlogs record */
-                        flatlogs::msgLenT     len /**< [in] payload length in bytes */ );
+    static bool verify( void             *msgBuffer, /**< [in] the flatbuffer serialized message */
+                        flatlogs::msgLenT len /**< [in] payload length in bytes */ );
 
     /// Format the record for a text log reader.
     static std::string msgString( void             *msgBuffer, /**< [in] verified FlatBuffer payload */
@@ -80,9 +80,9 @@ inline telem_alignloop::messageT::messageT( bool                   closed,
         CreateTelem_alignloop_fb( builder, closed, gain, &axisGains, &offsets, sample, targets, sentMask ) );
 }
 
-inline bool telem_alignloop::verify( flatlogs::bufferPtrT &logBuff, flatlogs::msgLenT len )
+inline bool telem_alignloop::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( logBuff ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_alignloop_fbBuffer( verifier ) )

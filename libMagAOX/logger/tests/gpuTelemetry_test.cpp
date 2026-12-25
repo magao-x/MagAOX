@@ -6,6 +6,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../../libMagAOX.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "logTestFiles.hpp"
 
 namespace libXWCTest
 {
@@ -13,20 +14,16 @@ namespace loggerTest
 {
 
 /// \cond GPU_TELEMETRY_TEST_HARNESS
-/// Append a valid serialized GPU sample to an in-memory device log for actual FITS metadata lookups.
+/// Append a valid serialized GPU sample to a device's log file for actual FITS metadata lookups.
 void appendGPU( MagAOX::logger::logMap<>                  &map /**< [in,out] device log map */,
+                const std::string                         &dir /**< [in] directory holding the log files */,
                 const MagAOX::logger::telem_gpu::messageT &message /**< [in] serialized sample */,
                 unsigned                                   seconds /**< [in] log timestamp */ )
 {
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<MagAOX::logger::telem_gpu>(
                  buffer, { seconds, 0 }, message, flatlogs::logPrio::LOG_TELEM ) == 0 );
-    map.m_appToFileMap["sysMon"].emplace( "sysMon_20260101000000000000000.bintel" );
-    auto      &memory = map.m_appToBufferMap["sysMon"];
-    const auto size   = flatlogs::logHeader::totalSize( buffer );
-    memory.m_memory.insert( memory.m_memory.end(), buffer.get(), buffer.get() + size );
-    memory.m_startTime = flatlogs::timespecX( 0, 0 );
-    memory.m_endTime   = flatlogs::timespecX( 100, 0 );
+    appendLogFileEntry( map, dir, "sysMon", "bintel", buffer );
 }
 /// \endcond
 
@@ -102,16 +99,20 @@ TEST_CASE( "GPU telemetry retains indexed measurements and omits static identity
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_gpu>( buffer, { 1, 0 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE( telem_gpu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( MagAOX::logger::verifyLogEntry( telem_gpu::eventCode, buffer.get() ) );
+    REQUIRE( telem_gpu::verify( flatlogs::logHeader::messageBuffer( buffer ), flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( MagAOX::logger::logVerify( telem_gpu::eventCode,
+                                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( telem_gpu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( telem_gpu::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                      flatlogs::logHeader::msgLen( buffer ) ) );
 
     gpus[0].m_valid = 256;
     telem_gpu::messageT badMask( "ok", gpus );
     REQUIRE( flatlogs::logHeader::createLog<telem_gpu>( buffer, { 1, 0 }, badMask, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE_FALSE( telem_gpu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( telem_gpu::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                      flatlogs::logHeader::msgLen( buffer ) ) );
 }
 
 /// Legacy identity strings remain readable, and omitted indices must never be mistaken for device zero.
@@ -160,7 +161,7 @@ TEST_CASE( "GPU telemetry preserves legacy identities and reads absent indices a
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_gpu>( buffer, { 1, 0 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE( telem_gpu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( telem_gpu::verify( flatlogs::logHeader::messageBuffer( buffer ), flatlogs::logHeader::msgLen( buffer ) ) );
 }
 
 /// Empty inventories still communicate explicit overall query or disabled states.
@@ -178,7 +179,8 @@ TEST_CASE( "GPU telemetry records empty and unavailable inventories", "[gpuTelem
         flatlogs::bufferPtrT buffer;
         REQUIRE( flatlogs::logHeader::createLog<telem_gpu>( buffer, { 1, 0 }, message, flatlogs::logPrio::LOG_TELEM ) ==
                  0 );
-        REQUIRE( telem_gpu::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( telem_gpu::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
     }
 }
 
@@ -258,9 +260,10 @@ TEST_CASE( "GPU vector metadata produces verified FITS cards", "[gpuTelemetry][l
         { uuid, "0000:01:00.0", "ok", 65, 0.75, 0.25, 256, 8192, 1400, 1410, 7000, 255, 1234567890.25, 0 },
         { uuidB, "0000:02:00.0", "missing", 40, 0.5, 0.25, 512, 8192, 500, 510, 2000, 0, 1234567880.5, 7 } };
     telem_gpu::messageT message( "partial", gpus );
+    tempDir             logs( "gpuTelemetry_cards" );
     logMap<>            map;
-    appendGPU( map, message, 1 );
-    appendGPU( map, message, 20 );
+    appendGPU( map, logs.m_path, message, testLogTime + 1 );
+    appendGPU( map, logs.m_path, message, testLogTime + 20 );
 
     for( const auto &[member, expected] :
          std::vector<std::pair<std::string, std::string>>{ { "uuid", "," },
@@ -273,27 +276,29 @@ TEST_CASE( "GPU vector metadata produces verified FITS cards", "[gpuTelemetry][l
                                                            { "sample_time", "1234567890.25,1234567880.5" } } )
     {
         logMeta metadata( { "sysMon", telem_gpu::eventCode, member } );
-        auto    card = metadata.card( map, { 5, 0 }, { 10, 0 } );
+        auto    card = metadata.card( map, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } );
         INFO( member );
         INFO( metadata.unavailableReason() );
         REQUIRE( card.valueStr() == expected );
     }
 
     logMeta formatted( { "sysMon", telem_gpu::eventCode, "load", "", "%.2f", "" } );
-    REQUIRE( formatted.card( map, { 5, 0 }, { 10, 0 } ).valueStr() == "0.75,0.50" );
+    REQUIRE( formatted.card( map, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } ).valueStr() == "0.75,0.50" );
 
     logMap<> absent;
     logMeta  validity( { "sysMon", telem_gpu::eventCode, "valid" } );
-    REQUIRE( validity.card( absent, { 5, 0 }, { 10, 0 } ).valueStr() == logMeta::unavailableValue() );
+    REQUIRE( validity.card( absent, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } ).valueStr() ==
+             logMeta::unavailableValue() );
+    tempDir             emptyLogs( "gpuTelemetry_empty" );
     logMap<>            empty;
     telem_gpu::messageT noDevices( "no_gpus", {} );
-    appendGPU( empty, noDevices, 1 );
-    appendGPU( empty, noDevices, 20 );
+    appendGPU( empty, emptyLogs.m_path, noDevices, testLogTime + 1 );
+    appendGPU( empty, emptyLogs.m_path, noDevices, testLogTime + 20 );
 
     for( const auto *member : { "uuid", "index", "valid", "load" } )
     {
         logMeta metadata( { "sysMon", telem_gpu::eventCode, member } );
-        REQUIRE( metadata.card( empty, { 5, 0 }, { 10, 0 } ).valueStr().empty() );
+        REQUIRE( metadata.card( empty, { testLogTime + 5, 0 }, { testLogTime + 10, 0 } ).valueStr().empty() );
     }
 }
 

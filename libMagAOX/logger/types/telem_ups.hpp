@@ -82,8 +82,8 @@ struct telem_ups : public flatbuffer_log
     };
 
     /// Verify a serialized sample and the consistency of its availability.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log buffer */,
-                        flatlogs::msgLenT     len /**< [in] serialized payload length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized payload length */ );
 
     /// Format available measurements with units or report the failed poll.
     static std::string msgString( void             *buffer /**< [in] serialized payload */,
@@ -211,9 +211,9 @@ inline telem_ups::messageT::messageT( const sampleT &sample )
     builder.Finish( record.Finish() );
 }
 
-inline bool telem_ups::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_ups::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    const auto           *payload = static_cast<const uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    const auto           *payload = static_cast<const uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_ups_fbBuffer( verifier ) )

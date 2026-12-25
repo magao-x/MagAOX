@@ -87,8 +87,8 @@ struct telem_raid : public flatbuffer_log
     };
 
     /// Verify the payload structure, collection state, time, indices, counts, and health flags.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log entry */,
-                        flatlogs::msgLenT     len /**< [in] serialized payload length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized payload length */ );
 
     /// Format indexed health facts and the actual check time for operator-readable logs.
     static std::string msgString( void             *buffer /**< [in] serialized payload */,
@@ -145,9 +145,9 @@ inline telem_raid::messageT::messageT( uint8_t status, const std::vector<arrayT>
     builder.Finish( CreateTelem_raid_fb( builder, status, samples, checkTime ) );
 }
 
-inline bool telem_raid::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_raid::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_raid_fbBuffer( verifier ) )

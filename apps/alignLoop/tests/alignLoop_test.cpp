@@ -392,7 +392,8 @@ TEST_CASE( "alignLoop telemetry records state and the result of each processed f
     std::vector<std::filesystem::path> paths;
     for( const auto &file : std::filesystem::recursive_directory_iterator( directory.m_path ) )
     {
-        if( file.path().extension() == ".bintel" )
+        if( file.path().extension() ==
+            MagAOX::logger::logExtensionForVersion( ".bintel", flatlogs::logVersionDefault ) )
         {
             paths.push_back( file.path() );
         }
@@ -414,7 +415,9 @@ TEST_CASE( "alignLoop telemetry records state and the result of each processed f
             flatlogs::bufferPtrT record( static_cast<char *>( ::operator new( size ) ) );
             std::memcpy( record.get(), bytes.data() + offset, size );
             REQUIRE( flatlogs::logHeader::eventCode( record ) == telem_alignloop::eventCode );
-            REQUIRE( logVerify( telem_alignloop::eventCode, record, flatlogs::logHeader::msgLen( record ) ) );
+            REQUIRE( logVerify( telem_alignloop::eventCode,
+                                flatlogs::logHeader::messageBuffer( record ),
+                                flatlogs::logHeader::msgLen( record ) ) );
             records.push_back( record );
             offset += size;
         }

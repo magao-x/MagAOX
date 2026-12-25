@@ -64,8 +64,8 @@ struct telem_irq : public flatbuffer_log
     };
 
     /// Verify one compact or legacy representation, including compact flags and collection time.
-    static bool verify( flatlogs::bufferPtrT &logBuff /**< [in] complete log buffer */,
-                        flatlogs::msgLenT     len /**< [in] payload length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] payload length */ );
 
     /// Format compact flags and check time, or original details from a legacy record.
     static std::string msgString( void             *msgBuffer /**< [in] serialized payload */,
@@ -116,16 +116,16 @@ inline telem_irq::messageT::messageT( const std::vector<uint8_t> &ok, double che
     builder.Finish( CreateTelem_irq_fb( builder, 0, flags, checkTime ) );
 }
 
-inline bool telem_irq::verify( flatlogs::bufferPtrT &logBuff, flatlogs::msgLenT len )
+inline bool telem_irq::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    flatbuffers::Verifier verifier( static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( logBuff ) ), len );
+    flatbuffers::Verifier verifier( static_cast<uint8_t *>( msgBuffer ), len );
 
     if( !VerifyTelem_irq_fbBuffer( verifier ) )
     {
         return false;
     }
 
-    const auto *record = GetTelem_irq_fb( flatlogs::logHeader::messageBuffer( logBuff ) );
+    const auto *record = GetTelem_irq_fb( msgBuffer );
     const auto *flags  = record->ok();
 
     if( ( flags != nullptr ) == ( record->groups() != nullptr ) )

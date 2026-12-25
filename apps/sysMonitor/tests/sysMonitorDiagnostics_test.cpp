@@ -247,7 +247,8 @@ std::vector<flatlogs::bufferPtrT> diagnosticHarness::records( bool telemetry )
 
     for( const auto &entry : std::filesystem::recursive_directory_iterator( m_root ) )
     {
-        if( entry.path().extension() == ( telemetry ? ".bintel" : ".binlog" ) )
+        if( entry.path().extension() == MagAOX::logger::logExtensionForVersion( telemetry ? ".bintel" : ".binlog",
+                                                                                 flatlogs::logVersionDefault ) )
         {
             files.push_back( entry.path() );
         }

@@ -52,6 +52,7 @@ tests/test_stderr.txt
 tests/results/
 
 xlog*.binlog
+xlog*.binlog2
 
 .vagrant/
 .DS_Store

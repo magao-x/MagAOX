@@ -36,8 +36,8 @@ struct telem_po4ao : public flatbuffer_log
                   uint32_t backend /**< [in] backend. */ );
     };
     /// Verify an encoded record before decoding.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] Complete log buffer. */,
-                        flatlogs::msgLenT     length /**< [in] Message byte length. */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT length /**< [in] Message byte length. */ );
     /// Format a compact human-readable telemetry summary.
     static std::string msgString( void             *buffer /**< [in] Message bytes. */,
                                   flatlogs::msgLenT length /**< [in] Message byte length. */ );
@@ -111,9 +111,9 @@ inline telem_po4ao::messageT::messageT( uint32_t p50_us,
                                           model_id,
                                           backend ) );
 }
-inline bool telem_po4ao::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT length )
+inline bool telem_po4ao::verify( void *msgBuffer, flatlogs::msgLenT length )
 {
-    flatbuffers::Verifier verifier( static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) ), length );
+    flatbuffers::Verifier verifier( static_cast<uint8_t *>( msgBuffer ), length );
     return VerifyTelem_po4ao_fbBuffer( verifier );
 }
 inline std::string telem_po4ao::msgString( void *buffer, flatlogs::msgLenT length )

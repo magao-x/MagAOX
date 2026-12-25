@@ -46,8 +46,8 @@ struct telem_pupilfit_state : public flatbuffer_log
     };
 
     /// Verify a serialized state record and its supported pupil count.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log record */,
-                        flatlogs::msgLenT     len /**< [in] serialized message length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized message length */ );
 
     /// Format setpoints, fitting settings, and averaging boundaries.
     static std::string msgString( void             *buffer /**< [in] serialized message */,
@@ -77,9 +77,9 @@ inline telem_pupilfit_state::messageT::messageT( const std::vector<PupilFitSetpo
         builder, points, requestedMode, activeMode, threshold, pupIndex, bgIndex, width, height, averaging, window ) );
 }
 
-inline bool telem_pupilfit_state::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_pupilfit_state::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
     if( !VerifyTelem_pupilfit_state_fbBuffer( verifier ) )
         return false;

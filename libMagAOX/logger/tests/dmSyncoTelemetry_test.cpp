@@ -5,6 +5,7 @@
 #include "../../../tests/testXWC.hpp"
 #include "../logBinarySchemata.hpp"
 #include "../generated/logMemberAccessor.hpp"
+#include "../generated/logVerify.hpp"
 
 namespace libXWCTest
 {
@@ -1135,8 +1136,11 @@ TEST_CASE( "Synco telemetry retains scheduler fields and primary cadence", "[dmS
     const auto primary = samplePrimary();
     auto       input   = message( primary );
     auto       buffer  = envelope( input );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto       *payload = input.builder.GetBufferPointer();
     const auto *record  = GetTelem_dmsynco_fb( payload );
     REQUIRE( record->state() == 3 );
@@ -1214,7 +1218,9 @@ TEST_CASE( "Synco telemetry accepts legacy records and defaults primary timing d
 {
     telem_dmsynco::messageT input( 3, 2, 500000, 11, 2, 3, 4, 150, 250, { -100, 200 }, { 300, 400 } );
     auto                    buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     REQUIRE( record->schedule_valid() );
     REQUIRE( record->primary_timing() != nullptr );
@@ -1237,7 +1243,9 @@ TEST_CASE( "Synco telemetry accepts legacy records and defaults primary timing d
     input.builder.Finish(
         CreateTelem_dmsynco_fb( input.builder, 3, 2, 500000, 11, 2, 3, 4, 150, 250, residuals, advances ) );
     auto legacy = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, legacy.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( legacy.get() ),
+                        flatlogs::logHeader::msgLen( legacy.get() ) ) );
     record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     REQUIRE( record->primary_timing() == nullptr );
     REQUIRE_FALSE( flatbuffers::IsFieldPresent( record, Telem_dmsynco_fb::VT_PRIMARY_TIMING ) );
@@ -1264,7 +1272,9 @@ TEST_CASE( "Synco telemetry separates primary validity from scheduler availabili
     const auto              primary = samplePrimary();
     telem_dmsynco::messageT input( 0, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, primary, false );
     auto                    buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     REQUIRE_FALSE( record->schedule_valid() );
     REQUIRE( record->primary_timing()->valid() );
@@ -1280,7 +1290,9 @@ TEST_CASE( "Synco telemetry separates primary validity from scheduler availabili
     receipt.valid      = false;
     auto warming       = message( incomplete );
     auto warmingBuffer = envelope( warming );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, warmingBuffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( warmingBuffer.get() ),
+                        flatlogs::logHeader::msgLen( warmingBuffer.get() ) ) );
     REQUIRE_FALSE( GetTelem_dmsynco_fb( warming.builder.GetBufferPointer() )->primary_timing()->valid() );
     REQUIRE( telem_dmsynco::msgString( warming.builder.GetBufferPointer(), warming.builder.GetSize() )
                  .find( "primaryReceiptInterval[n=1 valid=0] mean_s=0.00051 stddev_s=unavailable" ) !=
@@ -1343,7 +1355,9 @@ TEST_CASE( "Synco telemetry rejects invalid primary populations", "[dmSyncoTelem
 
         auto input  = message( primary );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto input = message( samplePrimary() );
@@ -1358,16 +1372,21 @@ TEST_CASE( "Synco telemetry rejects invalid primary populations", "[dmSyncoTelem
     record.add_primary_timing( primaryTiming );
     input.builder.Finish( record.Finish() );
     auto inconsistent = envelope( input );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, inconsistent.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( inconsistent.get() ),
+                              flatlogs::logHeader::msgLen( inconsistent.get() ) ) );
 
     auto valid  = message( samplePrimary() );
     auto buffer = envelope( valid );
-    REQUIRE_FALSE( telem_dmsynco::verify( buffer, 1 ) );
+    REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ), 1 ) );
     std::memset( flatlogs::logHeader::messageBuffer( buffer ), 0xff, 4 );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
     flatlogs::bufferPtrT absent;
-    REQUIRE_FALSE( telem_dmsynco::verify( absent, 0 ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, nullptr ) );
+    REQUIRE_FALSE( telem_dmsynco::verify( nullptr, 0 ) );
+    logEntryRecord noEntry;
+    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, noEntry ) );
 }
 
 /// Preserve every independently qualified combiner population, provenance identifier and quality count in binary/JSON.
@@ -1377,7 +1396,9 @@ TEST_CASE( "Synco telemetry preserves combiner statistics and provenance", "[dmS
     const auto combiner = sampleCombiner();
     auto       input    = message( samplePrimary(), combiner );
     auto       buffer   = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     auto       *payload = input.builder.GetBufferPointer();
     const auto *record  = GetTelem_dmsynco_fb( payload );
     const auto *timing  = record->combiner_timing();
@@ -1500,7 +1521,9 @@ TEST_CASE( "Synco telemetry handles independent optional timing tables", "[dmSyn
         record.add_schedule_valid( false );
         input.builder.Finish( record.Finish() );
         auto buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) == ( variant != 2 ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) == ( variant != 2 ) );
 
         if( variant < 2 )
         {
@@ -1552,7 +1575,9 @@ TEST_CASE( "Synco telemetry validates every combiner population", "[dmSyncoTelem
 
         auto input  = message( samplePrimary(), combiner );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto  combiner  = sampleCombiner();
@@ -1561,7 +1586,9 @@ TEST_CASE( "Synco telemetry validates every combiner population", "[dmSyncoTelem
     execution.valid = false;
     auto input      = message( samplePrimary(), combiner );
     auto buffer     = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() )
                  .find( "combinerExecution[n=1 valid=0] mean_s=3e-05 stddev_s=unavailable" ) != std::string::npos );
 }
@@ -1573,7 +1600,9 @@ TEST_CASE( "Synco telemetry preserves conditional shadow predictions", "[dmSynco
     const auto simulation = sampleSimulation();
     auto       input      = message( samplePrimary(), sampleCombiner(), simulation );
     auto       buffer     = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     checkSimulation( record->simulation(), simulation );
     REQUIRE( record->state() == 3 );
@@ -1621,7 +1650,9 @@ TEST_CASE( "Synco telemetry keeps optional shadow warmup independent", "[dmSynco
     warming.steps   = GENERATE( 1, 16 );
     auto input      = message( primary, {}, warming );
     auto buffer     = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     checkSimulation( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation(), warming );
     REQUIRE( telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() )
                  .find( "simulation_enabled=1 simulation_valid=0 simulation_feasible=0" ) != std::string::npos );
@@ -1738,7 +1769,9 @@ TEST_CASE( "Synco telemetry rejects inconsistent shadow summaries", "[dmSyncoTel
 
         auto input  = message( samplePrimary(), {}, simulation );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto input = message( samplePrimary() );
@@ -1754,14 +1787,18 @@ TEST_CASE( "Synco telemetry rejects inconsistent shadow summaries", "[dmSyncoTel
     record.add_simulation( shadow );
     input.builder.Finish( record.Finish() );
     auto buffer = envelope( input );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
 
     auto        serialized  = message( samplePrimary(), {}, sampleSimulation() );
     auto        corrupt     = envelope( serialized );
     const auto *decoded     = GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( corrupt ) );
     auto       *stepOffsets = const_cast<uint8_t *>( decoded->simulation()->outcomes()->Data() );
     std::memset( stepOffsets, 0xff, sizeof( flatbuffers::uoffset_t ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, corrupt.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( corrupt.get() ),
+                              flatlogs::logHeader::msgLen( corrupt.get() ) ) );
 }
 
 /// Preserve full-width overlap evidence and older-session batches through binary, JSON and text readers.
@@ -1778,7 +1815,9 @@ TEST_CASE( "Synco telemetry preserves raw overlap evidence across sessions", "[d
     const auto trace  = sampleOverlapTrace();
     auto       input  = message( samplePrimary(), {}, sampleSimulation(), trace );
     auto       buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *simulation = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation();
     checkOverlapTrace( simulation->overlap_trace(), trace );
     REQUIRE( simulation->overlap_trace()->events()->Get( 0 )->session() < simulation->session() );
@@ -1831,7 +1870,9 @@ TEST_CASE( "Synco telemetry retains backend overlap independently of reader prot
     {
         auto input  = message( samplePrimary(), {}, sampleSimulation(), trace );
         auto buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkOverlapTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->overlap_trace(),
                            trace );
         const auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
@@ -1855,7 +1896,9 @@ TEST_CASE( "Synco telemetry retains backend overlap independently of reader prot
         event.observation = {};
         auto input        = message( samplePrimary(), {}, sampleSimulation(), trace );
         auto buffer       = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Reader classification takes precedence while guarded reads remain" )
@@ -1865,7 +1908,9 @@ TEST_CASE( "Synco telemetry retains backend overlap independently of reader prot
         event.observation = {};
         auto input        = message( samplePrimary(), {}, sampleSimulation(), trace );
         auto buffer       = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Reader reserve can extend beyond modeled backend ownership" )
@@ -1877,7 +1922,9 @@ TEST_CASE( "Synco telemetry retains backend overlap independently of reader prot
         event.observation  = {};
         auto input         = message( samplePrimary(), {}, sampleSimulation(), trace );
         auto buffer        = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Malformed backend classification is rejected" )
@@ -1914,7 +1961,9 @@ TEST_CASE( "Synco telemetry retains backend overlap independently of reader prot
 
             auto input  = message( samplePrimary(), {}, sampleSimulation(), bad );
             auto buffer = envelope( input );
-            REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+            REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                      flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                      flatlogs::logHeader::msgLen( buffer.get() ) ) );
         }
     }
 }
@@ -1925,7 +1974,9 @@ TEST_CASE( "Synco telemetry keeps optional overlap evidence independent", "[dmSy
 {
     auto legacy = message( samplePrimary(), {}, sampleSimulation() );
     auto buffer = envelope( legacy );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *simulation = GetTelem_dmsynco_fb( legacy.builder.GetBufferPointer() )->simulation();
     REQUIRE( simulation->overlap_trace() == nullptr );
     REQUIRE_FALSE( flatbuffers::IsFieldPresent( simulation, DmSyncoSimulation::VT_OVERLAP_TRACE ) );
@@ -1941,7 +1992,9 @@ TEST_CASE( "Synco telemetry keeps optional overlap evidence independent", "[dmSy
     empty.status.enabled = true;
     auto input           = message( samplePrimary(), {}, sampleSimulation(), empty );
     buffer               = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     checkOverlapTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->overlap_trace(), empty );
 
     auto trace                  = sampleOverlapTrace();
@@ -1949,7 +2002,9 @@ TEST_CASE( "Synco telemetry keeps optional overlap evidence independent", "[dmSy
     trace.events[0].mainGridNs  = 0; // A copy can overlap a main without a retained prediction for that main.
     input                       = message( samplePrimary(), {}, sampleSimulation(), trace );
     buffer                      = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     checkOverlapTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->overlap_trace(), trace );
 
     auto &active       = trace.events[1];
@@ -1959,7 +2014,9 @@ TEST_CASE( "Synco telemetry keeps optional overlap evidence independent", "[dmSy
     active.observation = {};
     input              = message( samplePrimary(), {}, sampleSimulation(), trace );
     buffer             = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     checkOverlapTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->overlap_trace(), trace );
 }
 
@@ -2112,7 +2169,9 @@ TEST_CASE( "Synco telemetry rejects malformed overlap evidence", "[dmSyncoTeleme
 
         auto input  = message( samplePrimary(), {}, sampleSimulation(), trace );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto        input   = message( samplePrimary(), {}, sampleSimulation(), sampleOverlapTrace() );
@@ -2120,7 +2179,9 @@ TEST_CASE( "Synco telemetry rejects malformed overlap evidence", "[dmSyncoTeleme
     const auto *decoded = GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( corrupt ) );
     auto       *events  = const_cast<uint8_t *>( decoded->simulation()->overlap_trace()->events()->Data() );
     std::memset( events, 0xff, sizeof( flatbuffers::uoffset_t ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, corrupt.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( corrupt.get() ),
+                              flatlogs::logHeader::msgLen( corrupt.get() ) ) );
 }
 
 /// Preserve exact pre/post history, frozen-plan provenance and signed corrections through every reader path.
@@ -2137,7 +2198,9 @@ TEST_CASE( "Synco telemetry preserves triggered estimator history across session
     const auto trace  = sampleEstimatorTrace();
     auto       input  = message( samplePrimary(), {}, sampleSimulation(), trace );
     auto       buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *simulation = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation();
     checkOverlapTrace( simulation->overlap_trace(), trace );
     checkEstimatorTrace( simulation->estimator_trace(), trace );
@@ -2186,7 +2249,9 @@ TEST_CASE( "Synco telemetry keeps optional estimator history independent", "[dmS
     // clang-format on
     auto legacy = message( samplePrimary(), {}, sampleSimulation(), sampleOverlapTrace() );
     auto buffer = envelope( legacy );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *old = GetTelem_dmsynco_fb( legacy.builder.GetBufferPointer() )->simulation();
     REQUIRE( old->estimator_trace() == nullptr );
     REQUIRE( old->overlap_trace()->events()->Get( 0 )->plan_estimator_id() == 0 );
@@ -2198,13 +2263,17 @@ TEST_CASE( "Synco telemetry keeps optional estimator history independent", "[dmS
     empty.estimatorStatus.enabled = true;
     auto noEvents                 = message( samplePrimary(), {}, sampleSimulation(), empty );
     buffer                        = envelope( noEvents );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     checkEstimatorTrace( GetTelem_dmsynco_fb( noEvents.builder.GetBufferPointer() )->simulation()->estimator_trace(),
                          empty );
 
     auto disabled = message( samplePrimary(), {}, {}, sampleEstimatorTrace() );
     buffer        = envelope( disabled );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     REQUIRE( GetTelem_dmsynco_fb( disabled.builder.GetBufferPointer() )->simulation() == nullptr );
 
     for( unsigned state = 0; state < 5; ++state )
@@ -2256,7 +2325,9 @@ TEST_CASE( "Synco telemetry keeps optional estimator history independent", "[dmS
 
         auto input = message( samplePrimary(), {}, sampleSimulation(), trace );
         buffer     = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkEstimatorTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->estimator_trace(),
                              trace );
     }
@@ -2415,7 +2486,9 @@ TEST_CASE( "Synco telemetry rejects malformed estimator history", "[dmSyncoTelem
 
         auto input  = message( samplePrimary(), {}, sampleSimulation(), trace );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto        input   = message( samplePrimary(), {}, sampleSimulation(), sampleEstimatorTrace() );
@@ -2423,7 +2496,9 @@ TEST_CASE( "Synco telemetry rejects malformed estimator history", "[dmSyncoTelem
     const auto *decoded = GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( corrupt ) );
     auto       *samples = const_cast<uint8_t *>( decoded->simulation()->estimator_trace()->samples()->Data() );
     std::memset( samples, 0xff, sizeof( flatbuffers::uoffset_t ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, corrupt.get() ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( corrupt.get() ),
+                              flatlogs::logHeader::msgLen( corrupt.get() ) ) );
 }
 
 /// Preserve long-baseline qualification and fractional frozen-grid carry in binary, text and JSON readers.
@@ -2442,7 +2517,9 @@ TEST_CASE( "Synco telemetry preserves fractional cadence across queued epochs", 
     const auto trace  = sampleFractionalTrace();
     auto       input  = message( samplePrimary(), {}, summary, trace );
     auto       buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *decoded = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation();
     checkCadence( decoded->cadence(), summary.cadence );
     checkEstimatorTrace( decoded->estimator_trace(), trace );
@@ -2489,7 +2566,9 @@ TEST_CASE( "Synco telemetry keeps cadence qualification optional during warmup",
     // clang-format on
     auto legacy = message( samplePrimary(), {}, sampleSimulation(), sampleEstimatorTrace() );
     auto buffer = envelope( legacy );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *old = GetTelem_dmsynco_fb( legacy.builder.GetBufferPointer() )->simulation();
     CHECK( old->cadence() == nullptr );
     CHECK( old->estimator_trace()->samples()->Get( 0 )->cadence() == nullptr );
@@ -2505,7 +2584,9 @@ TEST_CASE( "Synco telemetry keeps cadence qualification optional during warmup",
     summary.cadence.updatedNs = 0;
     auto input                = message( samplePrimary(), {}, summary );
     buffer                    = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     checkCadence( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->cadence(), summary.cadence );
 
     auto  trace                 = sampleFractionalTrace();
@@ -2525,7 +2606,9 @@ TEST_CASE( "Synco telemetry keeps cadence qualification optional during warmup",
     sample.committedFractionQ32 = 0;
     input                       = message( samplePrimary(), {}, summary, trace );
     buffer                      = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
 }
 
 /// Reject invalid cadence qualification, nanosecond projections and fractional target arithmetic.
@@ -2653,7 +2736,9 @@ TEST_CASE( "Synco telemetry rejects malformed fractional cadence", "[dmSyncoTele
 
         auto input  = message( samplePrimary(), {}, summary, trace );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -2671,8 +2756,11 @@ TEST_CASE( "Synco telemetry preserves qualified reader-protection measurements",
     const auto reader = sampleReader();
     auto       input  = message( samplePrimary(), {}, {}, {}, reader );
     auto       buffer = envelope( input );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *decoded = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing();
     checkReader( decoded, reader );
     const auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
@@ -2721,7 +2809,9 @@ TEST_CASE( "Synco telemetry keeps optional reader timing and lifetime evidence i
     // clang-format on
     auto legacy = message( samplePrimary() );
     auto buffer = envelope( legacy );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( legacy.builder.GetBufferPointer() );
     CHECK( record->reader_timing() == nullptr );
     CHECK_FALSE( flatbuffers::IsFieldPresent( record, Telem_dmsynco_fb::VT_READER_TIMING ) );
@@ -2742,7 +2832,8 @@ TEST_CASE( "Synco telemetry keeps optional reader timing and lifetime evidence i
         warming.pendingCompletion = warming.capacity;
         auto input                = message( samplePrimary(), {}, {}, {}, warming );
         buffer                    = envelope( input );
-        REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                        flatlogs::logHeader::msgLen( buffer ) ) );
         checkReader( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing(), warming );
     }
 
@@ -2754,8 +2845,11 @@ TEST_CASE( "Synco telemetry keeps optional reader timing and lifetime evidence i
         reader.age     = -1;
         auto input     = message( samplePrimary(), {}, {}, {}, reader );
         buffer         = envelope( input );
-        REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                        flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkReader( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing(), reader );
     }
 
@@ -2778,8 +2872,11 @@ TEST_CASE( "Synco telemetry keeps optional reader timing and lifetime evidence i
         reader.metrics[5]                        = { 3, 165e-6, 5e-6, 160e-6, 170e-6, 0.5, true };
         auto input                               = message( samplePrimary(), {}, {}, {}, reader );
         buffer                                   = envelope( input );
-        REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                        flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkReader( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing(), reader );
         const auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
         CHECK( text.find( "offset_ns:-5000,required_ns:0,observed_hold_ns:7000,slack_ns:160000" ) !=
@@ -2803,7 +2900,8 @@ TEST_CASE( "Synco telemetry keeps optional reader timing and lifetime evidence i
 
         auto input = message( samplePrimary(), {}, {}, {}, reader );
         buffer     = envelope( input );
-        REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                        flatlogs::logHeader::msgLen( buffer ) ) );
         checkReader( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing(), reader );
         CHECK( telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() )
                    .find( "readerCompletionOffset[n=1 valid=0] mean_s=-5e-06 stddev_s=unavailable" ) !=
@@ -2828,7 +2926,8 @@ TEST_CASE( "Synco telemetry keeps optional reader timing and lifetime evidence i
         reader.metrics[5]                        = { 3, 0, 10e-6, -10e-6, 10e-6, 0.5, true };
         auto input                               = message( samplePrimary(), {}, {}, {}, reader );
         buffer                                   = envelope( input );
-        REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                        flatlogs::logHeader::msgLen( buffer ) ) );
         checkReader( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing(), reader );
         const auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
         CHECK( text.find( "readerModelSlack[n=3 valid=1] mean_s=0 stddev_s=1e-05 min_s=-1e-05" ) != std::string::npos );
@@ -3002,8 +3101,11 @@ TEST_CASE( "Synco telemetry rejects inconsistent reader-protection evidence", "[
 
         auto input  = message( samplePrimary(), {}, {}, {}, reader );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                              flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     auto        input       = message( samplePrimary(), {}, {}, {}, sampleReader() );
@@ -3011,8 +3113,11 @@ TEST_CASE( "Synco telemetry rejects inconsistent reader-protection evidence", "[
     const auto *record      = GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( corrupt ) );
     auto       *readerBytes = const_cast<uint8_t *>( reinterpret_cast<const uint8_t *>( record->reader_timing() ) );
     std::memset( readerBytes, 0xff, sizeof( flatbuffers::soffset_t ) );
-    REQUIRE_FALSE( telem_dmsynco::verify( corrupt, flatlogs::logHeader::msgLen( corrupt ) ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, corrupt.get() ) );
+    REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( corrupt ),
+                                          flatlogs::logHeader::msgLen( corrupt ) ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( corrupt.get() ),
+                              flatlogs::logHeader::msgLen( corrupt.get() ) ) );
 }
 
 /// Validate each reader population independently, including signed values, empty windows and unavailable variance.
@@ -3088,8 +3193,11 @@ TEST_CASE( "Synco telemetry validates every reader timing population", "[dmSynco
 
             auto input  = message( samplePrimary(), {}, {}, {}, reader );
             auto buffer = envelope( input );
-            REQUIRE_FALSE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-            REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+            REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                                  flatlogs::logHeader::msgLen( buffer ) ) );
+            REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                      flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                      flatlogs::logHeader::msgLen( buffer.get() ) ) );
         }
     }
 }
@@ -3126,8 +3234,11 @@ TEST_CASE( "Synco telemetry separates early read release from full SDK completio
 
     auto input  = message( samplePrimary(), {}, {}, {}, {}, release );
     auto buffer = envelope( input );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     CHECK( record->reader_timing() == nullptr );
     checkReader( record->reader_release_timing(), release );
@@ -3167,7 +3278,8 @@ TEST_CASE( "Synco telemetry validates independent release protocol and SDK cover
     {
         auto input  = message( samplePrimary(), {}, {}, {}, release );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+        REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                              flatlogs::logHeader::msgLen( buffer ) ) );
         return;
     }
 
@@ -3185,8 +3297,11 @@ TEST_CASE( "Synco telemetry validates independent release protocol and SDK cover
 
     auto input  = message( samplePrimary(), {}, {}, {}, {}, release );
     auto buffer = envelope( input );
-    REQUIRE_FALSE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE_FALSE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                          flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                              flatlogs::logHeader::messageBuffer( buffer.get() ),
+                              flatlogs::logHeader::msgLen( buffer.get() ) ) );
 }
 
 /// Keep six-population legacy records readable while requiring complete optional wake/capture pairs.
@@ -3210,7 +3325,9 @@ TEST_CASE( "Synco reader telemetry accepts legacy receipt absence and rejects pa
         omitField( reader->total(), DmSyncoReaderQuality::VT_RECEIPT_INVALID );
         omitField( reader->worst()->completed(), DmSyncoReaderCompletion::VT_RECEIPT_NS );
         auto buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         CHECK( reader->wake() == nullptr );
         CHECK( reader->capture() == nullptr );
         CHECK( reader->total()->receipt_unavailable() == 0 );
@@ -3229,14 +3346,18 @@ TEST_CASE( "Synco reader telemetry accepts legacy receipt absence and rejects pa
     {
         omitField( reader, DmSyncoReaderTiming::VT_CAPTURE );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Capture alone is incomplete" )
     {
         omitField( reader, DmSyncoReaderTiming::VT_WAKE );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -3266,7 +3387,9 @@ TEST_CASE( "Synco reader telemetry serializes empty splits without discarding ra
 
     auto input  = message( samplePrimary(), {}, {}, {}, summary );
     auto buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *reader = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing();
     checkReader( reader, summary );
     REQUIRE( reader->wake() != nullptr );
@@ -3317,7 +3440,9 @@ TEST_CASE( "Synco reader telemetry validates receipt-split coverage and quality"
 
         auto input  = message( samplePrimary(), {}, {}, {}, summary );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -3348,7 +3473,9 @@ TEST_CASE( "Synco reader telemetry retains the independent worst notification", 
     {
         auto input  = message( samplePrimary(), {}, {}, {}, summary );
         auto buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkReader( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing(), summary );
         const auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
         CHECK( text.find( "reader_worst_notification_valid=1" ) != std::string::npos );
@@ -3370,7 +3497,9 @@ TEST_CASE( "Synco reader telemetry retains the independent worst notification", 
         ++sample.offsetNs;
         auto input  = message( samplePrimary(), {}, {}, {}, summary );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Validity flag cannot outlive its evidence" )
@@ -3379,7 +3508,9 @@ TEST_CASE( "Synco reader telemetry retains the independent worst notification", 
         const auto *reader = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing();
         omitField( reader, DmSyncoReaderTiming::VT_WORST_NOTIFICATION );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Evidence cannot lose its validity flag" )
@@ -3388,7 +3519,9 @@ TEST_CASE( "Synco reader telemetry retains the independent worst notification", 
         const auto *reader = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->reader_timing();
         omitField( reader, DmSyncoReaderTiming::VT_WORST_NOTIFICATION_VALID );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -3418,7 +3551,9 @@ TEST_CASE( "Synco telemetry preserves conditional reader-release readiness", "[d
 
     auto input  = message( samplePrimary(), {}, simulation );
     auto buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     checkSimulation( record->simulation(), simulation );
     CHECK( record->delivered() == 11 );
@@ -3457,7 +3592,9 @@ TEST_CASE( "Synco telemetry keeps readiness optional and distinguishes unobserve
         const auto source = sampleSimulation();
         auto       input  = message( samplePrimary(), {}, source );
         auto       buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         const auto *simulation = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation();
         checkSimulation( simulation, source );
         CHECK_FALSE( flatbuffers::IsFieldPresent( simulation, DmSyncoSimulation::VT_READINESS ) );
@@ -3477,7 +3614,9 @@ TEST_CASE( "Synco telemetry keeps readiness optional and distinguishes unobserve
         source.backendNs          = 155000;
         auto input                = message( samplePrimary(), {}, source );
         auto buffer               = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkSimulation( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation(), source );
     }
 }
@@ -3563,7 +3702,9 @@ TEST_CASE( "Synco telemetry validates shadow readiness assumptions and provenanc
 
         auto input  = message( samplePrimary(), {}, simulation );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Readiness table cannot masquerade as legacy mode" )
@@ -3572,7 +3713,9 @@ TEST_CASE( "Synco telemetry validates shadow readiness assumptions and provenanc
         const auto *readiness = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->readiness();
         omitField( readiness, DmSyncoReadiness::VT_READER_RELEASE_READY );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -3591,7 +3734,9 @@ TEST_CASE( "Synco telemetry preserves conditional pipeline resources", "[dmSynco
     const auto simulation = samplePipeline();
     auto       input      = message( samplePrimary(), {}, simulation );
     auto       buffer     = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() );
     checkSimulation( record->simulation(), simulation );
     CHECK( record->delivered() == 11 );
@@ -3644,7 +3789,9 @@ TEST_CASE( "Synco telemetry keeps pipeline modeling optional", "[dmSyncoTelemetr
         }
 
         auto buffer = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkSimulation( simulation, source );
         const auto text = telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() );
         CHECK( text.find( "simulation_pipeline" ) == std::string::npos );
@@ -3662,7 +3809,9 @@ TEST_CASE( "Synco telemetry keeps pipeline modeling optional", "[dmSyncoTelemetr
         source.pipeline.enabled   = true;
         auto input                = message( samplePrimary(), {}, source );
         auto buffer               = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkSimulation( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation(), source );
     }
 
@@ -3672,7 +3821,9 @@ TEST_CASE( "Synco telemetry keeps pipeline modeling optional", "[dmSyncoTelemetr
         source.backendNs = source.virtualReaderNs - 1;
         auto input       = message( samplePrimary(), {}, source );
         auto buffer      = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -3771,7 +3922,9 @@ TEST_CASE( "Synco telemetry validates pipeline resource bounds and credit conser
 
         auto input  = message( samplePrimary(), {}, source );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "A present resource table cannot disable itself" )
@@ -3780,7 +3933,9 @@ TEST_CASE( "Synco telemetry validates pipeline resource bounds and credit conser
         const auto *pipeline = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->pipeline();
         omitField( pipeline, DmSyncoPipeline::VT_ENABLED );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 
     SECTION( "Wide admission totals retain exact conservation" )
@@ -3792,7 +3947,9 @@ TEST_CASE( "Synco telemetry validates pipeline resource bounds and credit conser
         source.pipeline.discarded         = std::numeric_limits<uint64_t>::max() - source.pipeline.inFlight;
         auto input                        = message( samplePrimary(), {}, source );
         auto buffer                       = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkPipeline( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->pipeline(),
                        source.pipeline );
     }
@@ -3813,7 +3970,9 @@ TEST_CASE( "Synco telemetry preserves modeled main wait provenance", "[dmSyncoTe
     const auto source = sampleMainWaitTrace();
     auto       input  = message( samplePrimary(), {}, samplePipeline(), source );
     auto       buffer = envelope( input );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *simulation = GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation();
     checkMainWaitTrace( simulation->main_wait_trace(), source );
     CHECK( simulation->main_wait_trace()->events()->Get( 0 )->session() < simulation->session() );
@@ -3857,7 +4016,9 @@ TEST_CASE( "Synco telemetry keeps modeled main wait tracing optional", "[dmSynco
 
     auto legacy = message( samplePrimary(), {}, samplePipeline() );
     auto buffer = envelope( legacy );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     CHECK( GetTelem_dmsynco_fb( legacy.builder.GetBufferPointer() )->simulation()->main_wait_trace() == nullptr );
     CHECK( telem_dmsynco::msgString( legacy.builder.GetBufferPointer(), legacy.builder.GetSize() )
                .find( "main_wait_quality=unavailable" ) != std::string::npos );
@@ -3869,7 +4030,9 @@ TEST_CASE( "Synco telemetry keeps modeled main wait tracing optional", "[dmSynco
         source.mainWaitStatus.capacity = dmSyncoSimulation::mainWaitTraceCapacity;
         auto input                     = message( samplePrimary(), {}, samplePipeline(), source );
         auto envelopeBuffer            = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, envelopeBuffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( envelopeBuffer.get() ),
+                            flatlogs::logHeader::msgLen( envelopeBuffer.get() ) ) );
         checkMainWaitTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->main_wait_trace(),
                             source );
     }
@@ -3880,7 +4043,9 @@ TEST_CASE( "Synco telemetry keeps modeled main wait tracing optional", "[dmSynco
         source.mainWaitStatus.enabled = false;
         auto input                    = message( samplePrimary(), {}, sampleSimulation(), source );
         auto envelopeBuffer           = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, envelopeBuffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( envelopeBuffer.get() ),
+                            flatlogs::logHeader::msgLen( envelopeBuffer.get() ) ) );
         checkMainWaitTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->main_wait_trace(),
                             source );
     }
@@ -3894,7 +4059,9 @@ TEST_CASE( "Synco telemetry keeps modeled main wait tracing optional", "[dmSynco
         source.mainWait[0].main.observation    = {};
         auto input                             = message( samplePrimary(), {}, samplePipeline(), source );
         auto envelopeBuffer                    = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, envelopeBuffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( envelopeBuffer.get() ),
+                            flatlogs::logHeader::msgLen( envelopeBuffer.get() ) ) );
         checkMainWaitTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->main_wait_trace(),
                             source );
         CHECK( telem_dmsynco::msgString( input.builder.GetBufferPointer(), input.builder.GetSize() )
@@ -3947,7 +4114,9 @@ TEST_CASE( "Synco telemetry distinguishes preparation and SDK blocker roles", "[
         event.emittedNs = event.main.sdkNs;
         auto input      = message( samplePrimary(), {}, samplePipeline(), source );
         auto buffer     = envelope( input );
-        REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE( logVerify( telem_dmsynco::eventCode,
+                            flatlogs::logHeader::messageBuffer( buffer.get() ),
+                            flatlogs::logHeader::msgLen( buffer.get() ) ) );
         checkMainWaitTrace( GetTelem_dmsynco_fb( input.builder.GetBufferPointer() )->simulation()->main_wait_trace(),
                             source );
     }
@@ -4144,7 +4313,9 @@ TEST_CASE( "Synco telemetry validates modeled main wait causality and conservati
 
         auto input  = message( samplePrimary(), {}, samplePipeline(), source );
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 
@@ -4186,7 +4357,9 @@ TEST_CASE( "Synco telemetry rejects missing modeled main wait tables", "[dmSynco
         }
 
         auto buffer = envelope( input );
-        REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+        REQUIRE_FALSE( logVerify( telem_dmsynco::eventCode,
+                                  flatlogs::logHeader::messageBuffer( buffer.get() ),
+                                  flatlogs::logHeader::msgLen( buffer.get() ) ) );
     }
 }
 

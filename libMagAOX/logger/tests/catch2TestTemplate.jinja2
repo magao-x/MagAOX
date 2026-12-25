@@ -157,7 +157,7 @@ public:
                                                              , prio);
     {% endif %}
     // Run full log through flatbuffer Verifier
-    return MagAOX::logger::{{name}}::verify(logBuffer,L);
+    return MagAOX::logger::{{name}}::verify(flatlogs::logHeader::messageBuffer(logBuffer),L);
   }
 /// \endcond
 

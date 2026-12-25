@@ -40,8 +40,8 @@ struct telem_dmtimings : public flatbuffer_log
     };
 
     /// Verify the FlatBuffer and complete legacy or current stable metric-ID sets.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log entry */,
-                        flatlogs::msgLenT     len /**< [in] serialized message length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized message length */ );
 
     /// Format validity, coverage, metric populations and collection quality in seconds.
     static std::string msgString( void             *buffer /**< [in] serialized message */,
@@ -213,14 +213,14 @@ inline telem_dmtimings::messageT::messageT( const dmTiming::Summary &summary )
                                               delivery ) );
 }
 
-inline bool telem_dmtimings::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_dmtimings::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    if( !buffer )
+    if( msgBuffer == nullptr )
     {
         return false;
     }
 
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_dmtimings_fbBuffer( verifier ) )

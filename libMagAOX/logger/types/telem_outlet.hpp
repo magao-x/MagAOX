@@ -34,8 +34,8 @@ struct telem_outlet : public flatbuffer_log
     };
 
     /// Verify a serialized log payload.
-    static bool verify( flatlogs::bufferPtrT &logBuff /**< [in] complete log buffer */,
-                        flatlogs::msgLenT     len /**< [in] payload length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] payload length */ );
 
     /// Format a snapshot for human-readable logs.
     static std::string msgString( void             *msgBuffer /**< [in] serialized payload */,
@@ -60,9 +60,9 @@ inline telem_outlet::messageT::messageT( uint8_t first, const std::vector<int8_t
     builder.Finish( CreateTelem_outlet_fb( builder, first, values ) );
 }
 
-inline bool telem_outlet::verify( flatlogs::bufferPtrT &logBuff, flatlogs::msgLenT len )
+inline bool telem_outlet::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    flatbuffers::Verifier verifier( static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( logBuff ) ), len );
+    flatbuffers::Verifier verifier( static_cast<uint8_t *>( msgBuffer ), len );
     return VerifyTelem_outlet_fbBuffer( verifier );
 }
 

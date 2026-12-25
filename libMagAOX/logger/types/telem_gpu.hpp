@@ -86,8 +86,8 @@ struct telem_gpu : public flatbuffer_log
     };
 
     /// Verify a serialized GPU telemetry payload and its validity masks.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log entry */,
-                        flatlogs::msgLenT     len /**< [in] serialized payload length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] serialized payload length */ );
 
     /// Format device indices, units, validity, sample times, and any legacy identity strings.
     static std::string msgString( void             *buffer /**< [in] serialized payload */,
@@ -171,9 +171,9 @@ inline telem_gpu::messageT::messageT( const std::string &status, const std::vect
     builder.Finish( CreateTelem_gpu_fb( builder, state, samples ) );
 }
 
-inline bool telem_gpu::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_gpu::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    auto                 *payload = static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) );
+    auto                 *payload = static_cast<uint8_t *>( msgBuffer );
     flatbuffers::Verifier verifier( payload, len );
 
     if( !VerifyTelem_gpu_fbBuffer( verifier ) )

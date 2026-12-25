@@ -62,8 +62,8 @@ struct telem_dmsynco : public flatbuffer_log
     };
 
     /// Validate optional cadence and stage populations while accepting legacy records.
-    static bool verify( flatlogs::bufferPtrT &buffer /**< [in] complete log entry */,
-                        flatlogs::msgLenT     len /**< [in] message length */ );
+    static bool verify( void             *msgBuffer /**< [in] the flatbuffer serialized message */,
+                        flatlogs::msgLenT len /**< [in] message length */ );
 
     /// Format the aggregate for log readers.
     static std::string msgString( void             *buffer /**< [in] message buffer */,
@@ -2084,21 +2084,21 @@ inline bool telem_dmsynco::validSimulation( const DmSyncoSimulation *summary )
     return true;
 }
 
-inline bool telem_dmsynco::verify( flatlogs::bufferPtrT &buffer, flatlogs::msgLenT len )
+inline bool telem_dmsynco::verify( void *msgBuffer, flatlogs::msgLenT len )
 {
-    if( !buffer )
+    if( msgBuffer == nullptr )
     {
         return false;
     }
 
-    flatbuffers::Verifier verifier( static_cast<uint8_t *>( flatlogs::logHeader::messageBuffer( buffer ) ), len );
+    flatbuffers::Verifier verifier( static_cast<uint8_t *>( msgBuffer ), len );
 
     if( !VerifyTelem_dmsynco_fbBuffer( verifier ) )
     {
         return false;
     }
 
-    const auto *record = GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( buffer ) );
+    const auto *record = GetTelem_dmsynco_fb( msgBuffer );
 
     if( !validObservation( record->primary_timing() ) || !validObservation( record->camera_timing() ) ||
         !validPipeline( record->pipeline_timing() ) || !validObservation( record->camera_publication_timing() ) ||

@@ -1395,12 +1395,15 @@ TEST_CASE( "syncopation telemetry is registered with log verification", "[dmSync
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_dmsynco>(
                  buffer, flatlogs::timespecX( 1, 2 ), message, flatlogs::logPrio::LOG_DEFAULT ) == 0 );
-    REQUIRE( verifyLogEntry( telem_dmsynco::eventCode, buffer.get() ) );
+    REQUIRE( logVerify( telem_dmsynco::eventCode,
+                        flatlogs::logHeader::messageBuffer( buffer.get() ),
+                        flatlogs::logHeader::msgLen( buffer.get() ) ) );
     const auto *record = GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( buffer ) );
     REQUIRE( record->residuals_ns()->Get( 1 ) == 800 );
     REQUIRE( record->advances_ns()->Get( 2 ) == 20 );
     REQUIRE( record->delivered() == 100 );
-    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, nullptr ) );
+    logEntryRecord noEntry;
+    REQUIRE_FALSE( verifyLogEntry( telem_dmsynco::eventCode, noEntry ) );
 }
 
 /// Exercise registered configuration, invalid ranges and same-DM/alias restrictions without shared-memory writes.
@@ -4157,7 +4160,8 @@ TEST_CASE( "syncopation cadence INDI exposes independent qualification and obser
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_dmsynco>( buffer, { 1, 2 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
     const auto *decoded = MagAOX::logger::GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( buffer ) );
     REQUIRE( decoded->simulation() != nullptr );
     REQUIRE( decoded->simulation()->cadence() != nullptr );
@@ -4900,7 +4904,8 @@ TEST_CASE( "syncopation callback estimator history roundtrips through telemetry 
     flatlogs::bufferPtrT    buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_dmsynco>( buffer, { 1, 2 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
     const auto *decoded = MagAOX::logger::GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( buffer ) );
     REQUIRE( decoded->simulation() != nullptr );
     REQUIRE( decoded->simulation()->estimator_trace() != nullptr );
@@ -5098,7 +5103,8 @@ TEST_CASE( "syncopation modeled main waits roundtrip through telemetry validatio
     flatlogs::bufferPtrT buffer;
     REQUIRE( flatlogs::logHeader::createLog<telem_dmsynco>( buffer, { 1, 2 }, message, flatlogs::logPrio::LOG_TELEM ) ==
              0 );
-    REQUIRE( telem_dmsynco::verify( buffer, flatlogs::logHeader::msgLen( buffer ) ) );
+    REQUIRE( telem_dmsynco::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                    flatlogs::logHeader::msgLen( buffer ) ) );
     const auto *decoded = MagAOX::logger::GetTelem_dmsynco_fb( flatlogs::logHeader::messageBuffer( buffer ) );
     REQUIRE( decoded->simulation() != nullptr );
     const auto *history = decoded->simulation()->main_wait_trace();
@@ -10600,7 +10606,9 @@ TEST_CASE( "coordinated zero trial telemetry preserves the text wire protocol", 
     REQUIRE( flatlogs::logHeader::createLog<syncoZeroLog>(
                  buffer, flatlogs::timespecX( 1, 2 ), message, flatlogs::logPrio::LOG_TELEM ) == 0 );
     CHECK( flatlogs::eventCodeT( syncoZeroLog::eventCode ) == flatlogs::eventCodeT( text_log::eventCode ) );
-    CHECK( verifyLogEntry( text_log::eventCode, buffer.get() ) );
+    CHECK( logVerify( text_log::eventCode,
+                      flatlogs::logHeader::messageBuffer( buffer.get() ),
+                      flatlogs::logHeader::msgLen( buffer.get() ) ) );
     // clang-format off
 #ifdef DMSYNCOPATION_TEST_DOXYGEN_REF
     MagAOX::app::syncoZeroLog::messageT;

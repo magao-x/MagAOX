@@ -357,7 +357,8 @@ int Camera::telem( const typename telT::messageT &message )
         flatlogs::bufferPtrT buffer;
         const int            created =
             flatlogs::logHeader::createLog<telT>( buffer, { 1, 2 }, message, flatlogs::logPrio::LOG_TELEM );
-        traceVerified = traceVerified && created == 0 && telT::verify( buffer, telT::length( message ) );
+        traceVerified = traceVerified && created == 0 && telT::verify( flatlogs::logHeader::messageBuffer( buffer ),
+                                                                       telT::length( message ) );
         return failTraceLog ? -1 : 0;
     }
 
