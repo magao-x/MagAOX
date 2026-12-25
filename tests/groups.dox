@@ -315,6 +315,11 @@ report from their counters and then returns nonzero. An HTML report therefore do
  * \ingroup application_unit_test
  */
 
+/** \defgroup dmPlayback_unit_test DM Playback Unit Tests
+ * \brief Offline playback file validation, lockstep channel writes, and end-of-file behavior.
+ * \ingroup application_unit_test
+ */
+
 /** \defgroup t2wOffloader_unit_test Tweeter-to-Woofer Offloader Unit Tests
  * \brief Offline modal offload, cadence selection, and averaging confirmation tests.
  * \ingroup application_unit_test
