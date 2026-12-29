@@ -1213,7 +1213,7 @@ inline std::string shmimIntegrator::savedDarkSuffix() const
         return {};
     }
 
-    return std::format( "__D{}{:d}{:d}", m_dark2.m_enabled ? "" : "0", m_dark3.m_enabled, m_dark4.m_enabled );
+    return fmt::format( "__D{}{:d}{:d}", m_dark2.m_enabled ? "" : "0", m_dark3.m_enabled, m_dark4.m_enabled );
 }
 
 inline int shmimIntegrator::findMatchingDark()
@@ -1328,7 +1328,7 @@ shmimIntegrator::saveImage( const imageT &image, const std::string &stateString,
         return -1;
     }
     std::string name = m_fileSaveDir + "/" + m_configName + "_" + stateString + "__T" + timeString +
-                       std::format( "{:09d}", timestamp.tv_nsec ) + darkSuffix + ".fits";
+                       fmt::format( "{:09d}", timestamp.tv_nsec ) + darkSuffix + ".fits";
     mx::fits::fitsFile<realT> file;
     if( file.write( name, image ) != mx::error_t::noerror )
     {

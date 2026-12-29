@@ -70,7 +70,7 @@ TEST_CASE( "DCDU configuration and outlet/channel mappings", "[xt1121DCDU]" )
     REQUIRE( app.m_channelNumbers == std::vector<int>{ 0, 1, 2, 3, 4, 5, 6, 7 } );
     REQUIRE( app.channelOutlets( "channel" ) == std::vector<size_t>{ 0, 1 } );
     for( int number = 0; number <= 16; ++number )
-        REQUIRE( app.xtChannelName( number ) == std::format( "ch{:02}", number ) );
+        REQUIRE( app.xtChannelName( number ) == mx::fmt::format( "ch{:02}", number ) );
     REQUIRE( app.xtChannelName( -1 ).empty() );
     REQUIRE( app.xtChannelName( 17 ).empty() );
     for( int number = 0; number < 8; ++number )
@@ -173,7 +173,7 @@ TEST_CASE( "DCDU callbacks observe numeric state and issue correct commands", "[
             continue;
         auto command = message.getProperty();
         REQUIRE( command.getDevice() == "xt" );
-        REQUIRE( command.getName() == std::format( "ch{:02}", commands / 2 ) );
+        REQUIRE( command.getName() == mx::fmt::format( "ch{:02}", commands / 2 ) );
         REQUIRE( command.getType() == pcf::IndiProperty::Number );
         REQUIRE( command["target"].get<int>() == ( commands % 2 == 0 ? 1 : 0 ) );
         ++commands;

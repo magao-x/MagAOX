@@ -830,7 +830,7 @@ INDI_SETCALLBACK_DEFN( zaberCtrl, m_indiP_stageMaxRawPos )( const pcf::IndiPrope
         ( state() == stateCodes::CONNECTED || state() == stateCodes::HOMING || state() == stateCodes::READY ||
           state() == stateCodes::OPERATING ) )
     {
-        log<text_log>( std::format( "max position mismatch between config-ed value ({}) and stage value ({})",
+        log<text_log>( fmt::format( "max position mismatch between config-ed value ({}) and stage value ({})",
                                     m_maxRawPos,
                                     maxRawPos ),
                        logPrio::LOG_WARNING );

@@ -9,7 +9,6 @@
 #include <time.h>
 #include <cstring>
 #include <iostream>
-#include <format>
 
 #include <mx/mxlib.hpp>
 
@@ -34,10 +33,10 @@ namespace XWCTEST_NAMESPACE
  * \endverbatim
  *
  * \returns mx::error_t::noerror on success
- * \returns mx::error_t::format_error if std::format throws and exception
+ * \returns mx::error_t::format_error if fmt::format throws and exception
  * \returns mx::error_t::std_exception if any other exception other than bad_alloc is caught
  *
- * \returns throws nested mx::exception if std::bad_alloc is caught from std::format
+ * \returns throws nested mx::exception if std::bad_alloc is caught from fmt::format
  *
  */
 template <class verboseT = XWC_DEFAULT_VERBOSITY>
@@ -57,7 +56,7 @@ mx::error_t timestamp( std::string &tstamp, /**< [out] the timestamp string*/
 
         // clang-format off
         #ifdef XWCTEST_TIMESTAMP_THROW_FORMAT_ERROR
-        throw std::format_error("testing format_error"); // LCOV_EXCL_LINE
+        throw fmt::format_error("testing format_error"); // LCOV_EXCL_LINE
         #endif
         // clang-format on
 
@@ -67,7 +66,7 @@ mx::error_t timestamp( std::string &tstamp, /**< [out] the timestamp string*/
         #endif
         // clang-format on
 
-        tstamp = std::format( "{:04}{:02}{:02}{:02}{:02}{:02}{:09}",
+        tstamp = fmt::format( "{:04}{:02}{:02}{:02}{:02}{:02}{:09}",
                               uttime.tm_year + 1900,
                               uttime.tm_mon + 1,
                               uttime.tm_mday,
@@ -78,16 +77,16 @@ mx::error_t timestamp( std::string &tstamp, /**< [out] the timestamp string*/
     }
     catch( const std::bad_alloc &e )
     {
-        std::throw_with_nested( mx::exception<verboseT>(mx::error_t::std_bad_alloc, "from std::format") );
+        std::throw_with_nested( mx::exception<verboseT>(mx::error_t::std_bad_alloc, "from fmt::format") );
     }
-    catch( const std::format_error &e )
+    catch( const fmt::format_error &e )
     {
         return mx::error_report<verboseT>( mx::error_t::std_format_error,
-                                           std::string( "from std::format: " ) + e.what() );
+                                           std::string( "from fmt::format: " ) + e.what() );
     }
     catch( const std::exception &e )
     {
-        return mx::error_report<verboseT>( mx::error_t::std_exception, std::string( "from std::format: " ) + e.what() );
+        return mx::error_report<verboseT>( mx::error_t::std_exception, std::string( "from fmt::format: " ) + e.what() );
     }
 
     return mx::error_t::noerror;
@@ -103,7 +102,7 @@ mx::error_t timestamp( std::string &tstamp, /**< [out] the timestamp string*/
  * \returns mx::error_t::noerror on success
  * \returns mx::error_t::eoverflow if year is too big for gmtime_r
  * \returns mx::error_t::error if gmtime_r returns an error without setting errno
- * \returns mx::error_t::format_error if std::format throws and exception
+ * \returns mx::error_t::format_error if fmt::format throws and exception
  * \returns mx::error_t::std_exception if any other exception other than bad_alloc is caught in \ref
  * timestamp(std::string &, const tm&, long) "timestamp"
  *
@@ -230,7 +229,7 @@ mx::error_t fileTimeRelPath( std::string &tstamp,  /**< [out] */
 
         // clang-format off
         #ifdef XWCTEST_FILETIMERELPATH_THROW_FORMAT_ERROR
-        throw std::format_error("testing format_error"); // LCOV_EXCL_LINE
+        throw fmt::format_error("testing format_error"); // LCOV_EXCL_LINE
         #endif
         // clang-format on
 
@@ -242,7 +241,7 @@ mx::error_t fileTimeRelPath( std::string &tstamp,  /**< [out] */
 
         mx_error_check( timestamp<verboseT>( tstamp, uttime, ts_sec, ts_nsec ) );
 
-        relPath = std::format( "{:04}_{:02}_{:02}", uttime.tm_year + 1900, uttime.tm_mon + 1, uttime.tm_mday );
+        relPath = fmt::format( "{:04}_{:02}_{:02}", uttime.tm_year + 1900, uttime.tm_mon + 1, uttime.tm_mday );
 
         return mx::error_t::noerror;
     }
@@ -254,10 +253,10 @@ mx::error_t fileTimeRelPath( std::string &tstamp,  /**< [out] */
     {
         std::throw_with_nested( mx::exception<verboseT>(e.code(), "getting relPath") );
     }
-    catch( const std::format_error &e )
+    catch( const fmt::format_error &e )
     {
         return mx::error_report<verboseT>( mx::error_t::std_format_error,
-                                           std::string( "from std::format: " ) + e.what() );
+                                           std::string( "from fmt::format: " ) + e.what() );
     }
     catch( const std::exception &e )
     {

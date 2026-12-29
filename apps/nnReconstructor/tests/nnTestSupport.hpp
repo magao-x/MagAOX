@@ -15,7 +15,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
-#include <format>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -26,6 +25,8 @@
 #include <thread>
 #include <vector>
 #include <sys/stat.h>
+
+#include "../../../libMagAOX/common/fmt.hpp"
 
 /** \cond NNRECONSTRUCTOR_TEST_SUPPORT */
 namespace nnTest

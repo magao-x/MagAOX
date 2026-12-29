@@ -4,6 +4,8 @@
 
 #include "acquisition.hpp"
 
+#include <mx/mxfmt.hpp>
+
 #include <algorithm>
 
 #define errPrint( expl ) std::cerr << "acquisition: " << __FILE__ << " " << __LINE__ << " " << expl << std::endl;
@@ -109,7 +111,7 @@ int acquisition::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurato
         return 1; // Tell rtimv to unload me since not configured.
     }
 
-    pluginLogVerbose( std::format( "enabling for {}", m_deviceName ) );
+    pluginLogVerbose( mx::fmt::format( "enabling for {}", m_deviceName ) );
 
     config.configUnused( m_cameraName, mx::app::iniFile::makeKey( "acquisition", "camera" ) );
     config.configUnused( m_circRad, mx::app::iniFile::makeKey( "acquisition", "radius" ) );

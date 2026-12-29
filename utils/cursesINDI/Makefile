@@ -1,7 +1,8 @@
 ####################################################
 # Makefile for cursesINDI
 #
-# cursesINDI only needs the INDI client library, so it is built standalone
+# cursesINDI only needs the INDI client library and the header-only
+# mx/mxfmt.hpp from mxlib (which is not linked), so it is built standalone
 # instead of through magAOXUtil.mk, which force-includes the libMagAOX
 # pre-compiled header and links libMagAOX.  This lets INDI-client-only
 # machines (see the top-level `client` target) build it without libMagAOX.

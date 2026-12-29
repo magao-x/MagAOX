@@ -4,6 +4,8 @@
 
 #include "warnings.hpp"
 
+#include <mx/mxfmt.hpp>
+
 #define errPrint( expl ) std::cerr << "warnings: " << __FILE__ << " " << __LINE__ << " " << expl << std::endl;
 
 warnings::warnings() : rtimvOverlayInterface(), m_blob{ '\0' }
@@ -28,7 +30,7 @@ int warnings::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurator &
         return 1; // Tell rtimv to unload me since not configured.
     }
 
-    pluginLogVerbose( std::format( "enabling for {}", m_deviceName ) );
+    pluginLogVerbose( mx::fmt::format( "enabling for {}", m_deviceName ) );
 
     config.configUnused( m_cautionKeys, mx::app::iniFile::makeKey( "rules", "cautions" ) );
     config.configUnused( m_warningKeys, mx::app::iniFile::makeKey( "rules", "warnings" ) );

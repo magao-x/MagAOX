@@ -578,14 +578,14 @@ inline int dmRecon::loadConfigImpl( mx::app::appConfigurator &configuration )
         return -1;
     }
 
-    const std::string loopName     = std::format( "aol{}", m_loopNumber );
+    const std::string loopName     = fmt::format( "aol{}", m_loopNumber );
     dmModesSMT::m_shmimName        = loopName + "_CMmodesDM";
     dmModesSMT::m_getExistingFirst = true;
     SHMIMMONITORT_LOAD_CONFIG( dmModesSMT, configuration );
-    dmMaskSMT::m_shmimName        = std::format( "dm{:02}disp_actmask", m_loopNumber );
+    dmMaskSMT::m_shmimName        = fmt::format( "dm{:02}disp_actmask", m_loopNumber );
     dmMaskSMT::m_getExistingFirst = true;
     SHMIMMONITORT_LOAD_CONFIG( dmMaskSMT, configuration );
-    dmCommandSMT::m_shmimName        = std::format( "dm{:02}disp_delta", m_loopNumber );
+    dmCommandSMT::m_shmimName        = fmt::format( "dm{:02}disp_delta", m_loopNumber );
     dmCommandSMT::m_getExistingFirst = true;
     SHMIMMONITORT_LOAD_CONFIG( dmCommandSMT, configuration );
     loopTriggerSMT::m_shmimName        = loopName + ( m_loopNumber == 1 ? "_mfiltINPUT" : "_modevalWFS" );
@@ -686,7 +686,7 @@ inline int dmRecon::appStartup()
         return -1;
     }
 
-    log<text_log>( std::format( "Monitoring mfilt trigger {} in {} clock; timing is diagnostic, not exclusion",
+    log<text_log>( fmt::format( "Monitoring mfilt trigger {} in {} clock; timing is diagnostic, not exclusion",
                                 loopTriggerSMT::m_shmimName,
                                 m_triggerClockName ) );
     state( stateCodes::OPERATING );
@@ -724,7 +724,7 @@ inline int dmRecon::startWorkers()
         return log<software_error, -1>( { "could not verify calibration worker CPU affinity" } );
     }
 
-    log<text_log>( std::format( "Calibration worker: SCHED_OTHER, {} allowed CPUs inherited from app startup",
+    log<text_log>( fmt::format( "Calibration worker: SCHED_OTHER, {} allowed CPUs inherited from app startup",
                                 CPU_COUNT( &affinity ) ) );
 
     { //mutex scope
@@ -789,7 +789,7 @@ inline int dmRecon::appLogic()
     if( setupStage != m_reportedSetupStage || modesSnapshot != m_reportedModesSnapshot ||
         maskSnapshot != m_reportedMaskSnapshot )
     {
-        log<text_log>( std::format( "dmRecon setup: {}; modes={}, mask={}",
+        log<text_log>( fmt::format( "dmRecon setup: {}; modes={}, mask={}",
                                     setupStage,
                                     snapshotStatusName( modesSnapshot ),
                                     snapshotStatusName( maskSnapshot ) ) );
@@ -857,7 +857,7 @@ inline int dmRecon::setGPU()
     if( ce != cudaSuccess )
     {
 
-        log<software_error>( { std::format( "cudaGetDeviceCount returned error: "
+        log<software_error>( { fmt::format( "cudaGetDeviceCount returned error: "
                                             "[{}] {}\nNOT USING GPU",
                                             cudaGetErrorName( ce ),
                                             cudaGetErrorString( ce ) ) } );
@@ -867,7 +867,7 @@ inline int dmRecon::setGPU()
         return -1;
     }
 
-    std::string msg = std::format( "CUDA: found {} devices\n", deviceCount );
+    std::string msg = fmt::format( "CUDA: found {} devices\n", deviceCount );
 
     if( deviceCount > devicecntMax )
     {
@@ -895,7 +895,7 @@ inline int dmRecon::setGPU()
 
         if( ce != cudaSuccess )
         {
-            msg += std::format( "cudaGetDeviceProperties returned error: "
+            msg += fmt::format( "cudaGetDeviceProperties returned error: "
                                 "[{}] {}\nNOT USING GPU",
                                 cudaGetErrorName( ce ),
                                 cudaGetErrorString( ce ) );
@@ -910,7 +910,7 @@ inline int dmRecon::setGPU()
 
         if( ce != cudaSuccess )
         {
-            msg += std::format( "cudaGetDeviceAttribute returned error: "
+            msg += fmt::format( "cudaGetDeviceAttribute returned error: "
                                 "[{}] {}\nNOT USING GPU",
                                 cudaGetErrorName( ce ),
                                 cudaGetErrorString( ce ) );
@@ -920,23 +920,23 @@ inline int dmRecon::setGPU()
             return -1;
         }
 
-        msg += std::format( "      Device {} / {} [ {} ] has compute capability {}.{}.\n",
+        msg += fmt::format( "      Device {} / {} [ {} ] has compute capability {}.{}.\n",
                             k + 1,
                             deviceCount,
                             deviceProp.name,
                             deviceProp.major,
                             deviceProp.minor );
 
-        msg += std::format( "          Total amount of global memory: {} MBytes\n",
+        msg += fmt::format( "          Total amount of global memory: {} MBytes\n",
                             (float)deviceProp.totalGlobalMem / 1048576.0f );
 
-        msg += std::format( "          Multiprocessors: {}\n", deviceProp.multiProcessorCount );
-        msg += std::format( "          Clock rate: {} MHz ({} GHz)\n", clockRate * 1e-3f, clockRate * 1e-6f );
+        msg += fmt::format( "          Multiprocessors: {}\n", deviceProp.multiProcessorCount );
+        msg += fmt::format( "          Clock rate: {} MHz ({} GHz)\n", clockRate * 1e-3f, clockRate * 1e-6f );
     }
 
     if( m_gpuIndex >= deviceCount )
     {
-        msg += std::format( "gpuIndex = {} is not valid for {} devices\nNOT USING GPU", m_gpuIndex, deviceCount );
+        msg += fmt::format( "gpuIndex = {} is not valid for {} devices\nNOT USING GPU", m_gpuIndex, deviceCount );
         log<software_error>( { msg } );
         m_useGPU = false;
         state( state(), true );
@@ -947,7 +947,7 @@ inline int dmRecon::setGPU()
 
     if( ce != cudaSuccess )
     {
-        msg += std::format( "cudaSetDevice returned error: "
+        msg += fmt::format( "cudaSetDevice returned error: "
                             "[{}] {}\nNOT USING GPU",
                             cudaGetErrorName( ce ),
                             cudaGetErrorString( ce ) );
@@ -957,13 +957,13 @@ inline int dmRecon::setGPU()
         return -1;
     }
 
-    msg += std::format( "Set GPU Index to device {} ( {} / {})\n", m_gpuIndex, m_gpuIndex + 1, deviceCount );
+    msg += fmt::format( "Set GPU Index to device {} ( {} / {})\n", m_gpuIndex, m_gpuIndex + 1, deviceCount );
 
     cublasStatus_t cbs = m_cublas.create();
 
     if( cbs != CUBLAS_STATUS_SUCCESS )
     {
-        msg += std::format( "cublasHandle create returned error: "
+        msg += fmt::format( "cublasHandle create returned error: "
                             "[{}] {}\nNOT USING GPU",
                             cublasGetStatusName( cbs ),
                             cublasGetStatusString( cbs ) );
@@ -1624,7 +1624,7 @@ inline int dmRecon::buildCalibration()
             return 1;
         }
 
-        log<text_log>( std::format( "Building CMmodesDM inverse generation {}: {} active pixels, {} modes",
+        log<text_log>( fmt::format( "Building CMmodesDM inverse generation {}: {} active pixels, {} modes",
                                     generation,
                                     candidate->indices.size(),
                                     modes.depth ) );
@@ -1749,7 +1749,7 @@ inline int dmRecon::prepareCalibration()
     }
 
     m_calibrationUsable = true;
-    log<text_log>( std::format( "Inverted CMmodesDM generation {}: rejected {} of {} modes, condition {}",
+    log<text_log>( fmt::format( "Inverted CMmodesDM generation {}: rejected {} of {} modes, condition {}",
                                 candidate->generation,
                                 candidate->rejected,
                                 candidate->modes,
@@ -1888,9 +1888,9 @@ inline int dmRecon::configureAcquisition()
     try
     {
         m_modevalMon.create( m_monShmimName, m_modevals.rows(), 1 );
-        m_modevalDiff.create( std::format( "aol{}_modevalDMf_diff", m_loopNumber ), m_modevals.rows(), 1 );
+        m_modevalDiff.create( fmt::format( "aol{}_modevalDMf_diff", m_loopNumber ), m_modevals.rows(), 1 );
         m_diagnosticsReady = m_modevalMon.rows() == m_modevals.rows() && m_modevalDiff.rows() == m_modevals.rows();
-        m_modeval.open( std::format( "aol{}_modevalDM", m_loopNumber ) );
+        m_modeval.open( fmt::format( "aol{}_modevalDM", m_loopNumber ) );
         m_differenceReady = m_modeval.rows() == m_modevals.rows() && m_modeval.cols() == 1;
     }
     catch( const std::exception &error )

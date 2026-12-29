@@ -4,6 +4,8 @@
 
 #include "dmStatus.hpp"
 
+#include <mx/mxfmt.hpp>
+
 #define errPrint(expl) std::cerr << "cameraStatus: " << __FILE__ << " " << __LINE__ << " " << expl << std::endl;
 
 dmStatus::dmStatus() : rtimvOverlayInterface()
@@ -34,7 +36,7 @@ int dmStatus::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurator &
 
     config.configUnused( m_rhDeviceName, mx::app::iniFile::makeKey( "dm", "rhDevice" ) );
 
-    pluginLogVerbose( std::format( "enabling for {}/{}", m_deviceName, m_rhDeviceName ) );
+    pluginLogVerbose( mx::fmt::format( "enabling for {}/{}", m_deviceName, m_rhDeviceName ) );
 
     enableOverlay();
 

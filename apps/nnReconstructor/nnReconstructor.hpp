@@ -632,7 +632,7 @@ inline void nnReconstructor::create_engine_context()
         prepareGraph();
     }
 
-    log<text_log>( std::format( "Tensor input dimensions: {}x{}x{}; tensor output dimensions: {}; I/O precision: FP32",
+    log<text_log>( fmt::format( "Tensor input dimensions: {}x{}x{}; tensor output dimensions: {}; I/O precision: FP32",
                                 inputC,
                                 inputH,
                                 inputW,
@@ -1587,7 +1587,7 @@ inline int nnReconstructor::configureAcquisition()
     {
         if( !logged )
         {
-            log<text_log>( std::format( "{} is wrong size ({}x{}) or type ({})",
+            log<text_log>( fmt::format( "{} is wrong size ({}x{}) or type ({})",
                                         frameGrabberT::m_shmimName,
                                         frameGrabberT::m_width,
                                         frameGrabberT::m_height,

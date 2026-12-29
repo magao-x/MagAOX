@@ -77,10 +77,11 @@ std::string
 status( float frequency = 60 /**< [in] Hz */, float voltage = 120 /**< [in] V */, float current = 4 /**< [in] A */ );
 std::string status( float frequency, float voltage, float current )
 {
-    return std::format( "header\nInput Voltage: {} V\nInput Frequency: {} Hz\nOutput Current: {} A\nOutlets On: 1 8\n",
-                        voltage,
-                        frequency,
-                        current );
+    return mx::fmt::format(
+        "header\nInput Voltage: {} V\nInput Frequency: {} Hz\nOutput Current: {} A\nOutlets On: 1 8\n",
+        voltage,
+        frequency,
+        current );
 }
 /// \endcond
 
@@ -243,7 +244,7 @@ TEST_CASE( "PDU waits after each successful login", "[trippLitePDU]" )
 
     g_faults = {};
     Fixture app;
-    app.configText( std::format( "[device]\npowerAlertVersion=1\n{}[camera]\noutlets=1,8\n", waitConfig ) );
+    app.configText( mx::fmt::format( "[device]\npowerAlertVersion=1\n{}[camera]\noutlets=1,8\n", waitConfig ) );
     app.loadConfig();
     REQUIRE( !app.m_shutdown );
     REQUIRE( app.appStartup() == 0 );

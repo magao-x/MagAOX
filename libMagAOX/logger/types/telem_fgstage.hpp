@@ -93,7 +93,7 @@ struct telem_fgstage : public flatbuffer_log
     static logMetaDetail scalarAccessor( const std::string &name /**< [in] metadata label */ );
 
     /// Extract one metric field using stable identity rather than its vector position.
-    template <size_t population, size_t index, typename valueT, auto member>
+    template <size_t population, size_t index, typename valueT, auto member, bool requireValid = false>
     static valueT metric( void *buffer /**< [in] serialized message */ );
 
     /// Resolve a raw, late-change or early-change metric and its typed field.
@@ -442,7 +442,7 @@ inline logMetaDetail telem_fgstage::scalarAccessor( const std::string &name )
              reinterpret_cast<void *>( &scalar<valueT, member> ) };
 }
 
-template <size_t population, size_t index, typename valueT, auto member>
+template <size_t population, size_t index, typename valueT, auto member, bool requireValid>
 inline valueT telem_fgstage::metric( void *buffer )
 {
     const auto         *record = GetTelem_fgstage_fb( buffer );
@@ -482,7 +482,7 @@ inline valueT telem_fgstage::metric( void *buffer )
             return std::numeric_limits<valueT>::quiet_NaN();
         }
 
-        if constexpr( member == &FgStageStats::stddev )
+        if constexpr( requireValid )
         {
             if( !value->valid() )
             {
@@ -525,7 +525,7 @@ inline logMetaDetail telem_fgstage::metricAccessor( const std::string &name )
         else if( field == "stddev" )
         {
             type     = mx::fits::fitsType<double>();
-            accessor = reinterpret_cast<void *>( &metric<population, index, double, &FgStageStats::stddev> );
+            accessor = reinterpret_cast<void *>( &metric<population, index, double, &FgStageStats::stddev, true> );
         }
 
         else if( field == "min" )

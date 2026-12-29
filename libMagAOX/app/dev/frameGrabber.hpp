@@ -1061,7 +1061,7 @@ void frameGrabber<derivedT>::fgThreadExec()
                 if( !logged_wrong_size )
                 {
                     derivedT::template log<text_log>(
-                        std::format( "image stream {} is not expected size", m_shmimName ), logPrio::LOG_WARNING );
+                        fmt::format( "image stream {} is not expected size", m_shmimName ), logPrio::LOG_WARNING );
                     logged_wrong_size = true;
                 }
 

@@ -144,7 +144,7 @@ inline telem_fgtrace::messageT::messageT( const fgTiming::TraceRecord &record,
     static_assert( size_t( fgTiming::Marker::timeoutEnter ) == 10 );
     static_assert( size_t( fgTiming::Marker::timeoutReturn ) == 11 );
     static_assert( markerCount == 12 );
-    static_assert( record.events.size() == neighborCount );
+    static_assert( std::tuple_size_v<decltype( fgTiming::TraceRecord::events )> == neighborCount );
     builder.ForceDefaults( true );
     std::array<flatbuffers::Offset<FgTraceEvent>, neighborCount> neighbors;
 

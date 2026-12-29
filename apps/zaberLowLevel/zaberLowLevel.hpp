@@ -562,7 +562,7 @@ int zaberLowLevel::loadStages( std::string &serialRes )
             {
                 if( powerOnExpected() && ( firstDiscoveryPass || n >= oldAddresses.size() || oldAddresses[n] > 0 ) )
                 {
-                    log<text_log>( std::format( "stage {} with s/n {} not found in system.",
+                    log<text_log>( fmt::format( "stage {} with s/n {} not found in system.",
                                                 m_stages[n].name(),
                                                 m_stages[n].serial() ),
                                    logPrio::LOG_ERROR );
@@ -773,7 +773,7 @@ int zaberLowLevel::appStartup()
 
         // Now load last state from disk
         std::ifstream posIn;
-        posIn.open( std::format( "{}/{}/{}", m_sysPath, m_configName, m_stages[n].name() ) );
+        posIn.open( fmt::format( "{}/{}/{}", m_sysPath, m_configName, m_stages[n].name() ) );
 
         if( !posIn )
         {
@@ -782,7 +782,7 @@ int zaberLowLevel::appStartup()
 
         if( m_stages[n].readStateFile( posIn ) < 0 )
         {
-            return log<software_critical, -1>( std::format( "error reading state file for {}", m_stages[n].name() ) );
+            return log<software_critical, -1>( fmt::format( "error reading state file for {}", m_stages[n].name() ) );
         }
 
         m_indiP_curr_pos[m_stages[n].name()].set( m_stages[n].rawPos() );
@@ -851,7 +851,7 @@ int zaberLowLevel::appLogic()
             if( !stateLogged() )
             {
                 log<text_log>(
-                    std::format( "USB Device {}:{}:{} not found in udev", m_idVendor, m_idProduct, m_serial ) );
+                    fmt::format( "USB Device {}:{}:{} not found in udev", m_idVendor, m_idProduct, m_serial ) );
             }
 
             return 0;
@@ -859,7 +859,7 @@ int zaberLowLevel::appLogic()
         else
         {
             std::stringstream logs;
-            log<text_log>( std::format(
+            log<text_log>( fmt::format(
                 "USB Device {}:{}:{} found in udev as {}", m_idVendor, m_idProduct, m_serial, m_deviceName ) );
 
             state( stateCodes::NOTCONNECTED );
@@ -1079,7 +1079,7 @@ int zaberLowLevel::appLogic()
             {
                 if( m_stages[i].homing() )
                 {
-                    log<software_error>( std::format( "stage {} idle but in "
+                    log<software_error>( fmt::format( "stage {} idle but in "
                                                       "state homing. bug.",
                                                       m_stages[i].name() ) );
                     return 0;
@@ -1109,16 +1109,16 @@ int zaberLowLevel::appLogic()
 
                         { // scope for priv
                             elevatedPrivileges ep( this );
-                            posOut.open( std::format( "{}/{}/{}", m_sysPath, m_configName, m_stages[i].name() ) );
+                            posOut.open( fmt::format( "{}/{}/{}", m_sysPath, m_configName, m_stages[i].name() ) );
                         }
 
                         if( !posOut )
                         {
-                            log<software_error>( std::format( "error opening state file for {}", m_stages[i].name() ) );
+                            log<software_error>( fmt::format( "error opening state file for {}", m_stages[i].name() ) );
                         }
                         else if( m_stages[i].writeStateFile( posOut ) < 0 )
                         {
-                            log<software_error>( std::format( "error writing state file for {}", m_stages[i].name() ) );
+                            log<software_error>( fmt::format( "error writing state file for {}", m_stages[i].name() ) );
                         }
 
                         updateIfChanged( m_indiP_parked, m_stages[i].name(), m_stages[i].parked() );
@@ -1194,7 +1194,7 @@ int zaberLowLevel::appLogic()
             if( !stateLogged() )
             {
                 log<text_log>(
-                    std::format( "USB Device {}:{}:{} not found in udev", m_idVendor, m_idProduct, m_serial ) );
+                    fmt::format( "USB Device {}:{}:{} not found in udev", m_idVendor, m_idProduct, m_serial ) );
             }
 
             return recoverFromError( false );
@@ -1294,7 +1294,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_tgt_pos )( const pcf::IndiProperty
             {
                 if( m_stages[n].deviceAddress() < 1 )
                 {
-                    return log<software_error, -1>( std::format(
+                    return log<software_error, -1>( fmt::format(
                         "stage {} with with s/n {} not found in system.", m_stages[n].name(), m_stages[n].serial() ) );
                 }
 
@@ -1342,7 +1342,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_home )( const pcf::IndiPropert
 
             if( m_stages[n].deviceAddress() < 1 )
             {
-                return log<software_error, -1>( std::format( "stage {} with with "
+                return log<software_error, -1>( fmt::format( "stage {} with with "
                                                              "s/n {} not found",
                                                              m_stages[n].name(),
                                                              m_stages[n].serial() ) );
@@ -1361,7 +1361,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_home )( const pcf::IndiPropert
 
     if( ipRecv[m_stages[stageno].name()].getSwitchState() != pcf::IndiElement::On )
     {
-        return log<software_warning, 0>( std::format( "request off for stage {} "
+        return log<software_warning, 0>( fmt::format( "request off for stage {} "
                                                       "in req_home",
                                                       m_stages[stageno].name() ) );
     }
@@ -1370,7 +1370,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_home )( const pcf::IndiPropert
 
     if( m_stages[stageno].homing() )
     {
-        return log<software_warning, 0>( std::format( "stage {} is already "
+        return log<software_warning, 0>( fmt::format( "stage {} is already "
                                                       "homing in req_home",
                                                       m_stages[stageno].name() ) );
     }
@@ -1380,7 +1380,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_home )( const pcf::IndiPropert
         if( !powerOnExpected() )
             return -1;
 
-        return log<software_error, -1>( std::format( "error from home for {}", m_stages[stageno].name() ) );
+        return log<software_error, -1>( fmt::format( "error from home for {}", m_stages[stageno].name() ) );
     }
 
     updateIfChanged( m_indiP_tgt_pos, m_stages[stageno].name(), 0 );
@@ -1457,7 +1457,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_halt )( const pcf::IndiPropert
 
             if( m_stages[n].deviceAddress() < 1 )
             {
-                return log<software_error, -1>( std::format( "stage {} with with "
+                return log<software_error, -1>( fmt::format( "stage {} with with "
                                                              "s/n {} not present",
                                                              m_stages[n].name(),
                                                              m_stages[n].serial() ) );
@@ -1475,7 +1475,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_halt )( const pcf::IndiPropert
 
     if( ipRecv[m_stages[stageno].name()].getSwitchState() != pcf::IndiElement::On )
     {
-        return log<software_warning, 0>( std::format( "request off for stage {} "
+        return log<software_warning, 0>( fmt::format( "request off for stage {} "
                                                       "in req_halt",
                                                       m_stages[stageno].name() ) );
     }
@@ -1487,7 +1487,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_halt )( const pcf::IndiPropert
         if( !powerOnExpected() )
             return -1;
 
-        return log<software_error, -1>( std::format( "error from stop for {}", m_stages[stageno].name() ) );
+        return log<software_error, -1>( fmt::format( "error from stop for {}", m_stages[stageno].name() ) );
     }
 
     return 0;
@@ -1510,7 +1510,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_req_ehalt )( const pcf::IndiProper
             {
                 if( m_stages[n].deviceAddress() < 1 )
                 {
-                    log<software_error>( std::format( "stage {} with s/n {} "
+                    log<software_error>( fmt::format( "stage {} with s/n {} "
                                                       "not present",
                                                       m_stages[n].name(),
                                                       m_stages[n].serial() ) );
@@ -1553,7 +1553,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_knob_enable )( const pcf::IndiProp
 
             if( m_stages[n].deviceAddress() < 1 )
             {
-                return log<software_error, -1>( std::format( "stage {} with with "
+                return log<software_error, -1>( fmt::format( "stage {} with with "
                                                              "s/n {} not present",
                                                              m_stages[n].name(),
                                                              m_stages[n].serial() ) );
@@ -1578,7 +1578,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_knob_enable )( const pcf::IndiProp
         if( !powerOnExpected() )
             return -1;
 
-        return log<software_error, -1>( std::format( "error from enable knob for {}", m_stages[stageno].name() ) );
+        return log<software_error, -1>( fmt::format( "error from enable knob for {}", m_stages[stageno].name() ) );
     }
 
     return 0;
@@ -1607,7 +1607,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_led_enable )( const pcf::IndiPrope
 
             if( m_stages[n].deviceAddress() < 1 )
             {
-                return log<software_error, -1>( std::format( "stage {} with with "
+                return log<software_error, -1>( fmt::format( "stage {} with with "
                                                              "s/n {} not present",
                                                              m_stages[n].name(),
                                                              m_stages[n].serial() ) );
@@ -1632,7 +1632,7 @@ INDI_NEWCALLBACK_DEFN( zaberLowLevel, m_indiP_led_enable )( const pcf::IndiPrope
         if( !powerOnExpected() )
             return -1;
 
-        return log<software_error, -1>( std::format( "error from enable led for {}", m_stages[stageno].name() ) );
+        return log<software_error, -1>( fmt::format( "error from enable led for {}", m_stages[stageno].name() ) );
     }
 
     return 0;

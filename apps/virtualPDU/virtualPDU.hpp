@@ -181,7 +181,7 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
     {
         if( config.isSetUnused( mx::app::iniFile::makeKey( "device", key ) ) )
         {
-            log<text_log>( std::format( "[device] {} is obsolete and ignored; sources are not polled", key ),
+            log<text_log>( fmt::format( "[device] {} is obsolete and ignored; sources are not polled", key ),
                            logPrio::LOG_WARNING );
         }
     }
@@ -246,7 +246,7 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
             ++missing;
         }
         return configError(
-            std::format( "[outlet{}] is missing; outlet sections must be consecutive starting at 1", missing ) );
+            fmt::format( "[outlet{}] is missing; outlet sections must be consecutive starting at 1", missing ) );
     }
     for( const auto &[number, mapping] : mappings )
     {
@@ -270,7 +270,7 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
                 size_t last  = value.find_last_not_of( " \t" );
                 if( first == std::string::npos )
                 {
-                    return configError( std::format(
+                    return configError( fmt::format(
                         "[{}] {} contains an empty value; expected a nonnegative integer", section, keyword ) );
                 }
                 value = value.substr( first, last - first + 1 );
@@ -278,13 +278,13 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
                 auto   result = std::from_chars( value.data(), value.data() + value.size(), number );
                 if( result.ec != std::errc() || result.ptr != value.data() + value.size() )
                 {
-                    return configError( std::format(
+                    return configError( fmt::format(
                         "[{}] {} value '{}' is not a nonnegative decimal integer", section, keyword, value ) );
                 }
                 std::string_view name = keyword;
                 if( ( name == "outlet" || name == "outlets" ) && ( number == 0 || number > m_endpoints.size() ) )
                 {
-                    return configError( std::format( "[{}] {} outlet {} is outside the configured range 1..{}",
+                    return configError( fmt::format( "[{}] {} outlet {} is outside the configured range 1..{}",
                                                      section,
                                                      keyword,
                                                      number,
@@ -292,7 +292,7 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
                 }
                 if( ( name == "onDelays" || name == "offDelays" ) && number > std::numeric_limits<unsigned>::max() )
                 {
-                    return configError( std::format( "[{}] {} delay {} exceeds the maximum {} milliseconds",
+                    return configError( fmt::format( "[{}] {} delay {} exceeds the maximum {} milliseconds",
                                                      section,
                                                      keyword,
                                                      number,
@@ -331,10 +331,10 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
             {
                 if( owner->second == name )
                 {
-                    return configError( std::format(
+                    return configError( fmt::format(
                         "Channel [{}] has repeated outlet {}; each outlet may appear only once", name, number + 1 ) );
                 }
-                return configError( std::format( "Virtual outlet {} is shared by channels [{}] and [{}]; "
+                return configError( fmt::format( "Virtual outlet {} is shared by channels [{}] and [{}]; "
                                                  "sharing outlets is not supported",
                                                  number + 1,
                                                  std::min( name, owner->second ),
@@ -351,7 +351,7 @@ inline int virtualPDU::loadConfigImpl( mx::app::appConfigurator &config )
             std::set<size_t> indices( order.begin(), order.end() );
             if( indices.size() != channel.m_outlets.size() || *indices.rbegin() >= channel.m_outlets.size() )
             {
-                return configError( std::format( "Channel [{}] {} must be a permutation of the {} outlet positions "
+                return configError( fmt::format( "Channel [{}] {} must be a permutation of the {} outlet positions "
                                                  "0..{} (no repeated or out-of-range indices)",
                                                  name,
                                                  keyword,

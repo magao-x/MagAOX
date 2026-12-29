@@ -2441,7 +2441,7 @@ int dm<derivedT, realT>::loadConfig( mx::app::appConfigurator &config )
         }
         catch( const std::exception &e )
         {
-            derivedT::template log<text_log>( std::format( "exception caught creating actuator mask: "
+            derivedT::template log<text_log>( fmt::format( "exception caught creating actuator mask: "
                                                            "{}: {}",
                                                            derived().m_shmimName + "_actmask",
                                                            e.what(),
@@ -2459,7 +2459,7 @@ int dm<derivedT, realT>::loadConfig( mx::app::appConfigurator &config )
 
             if( errc != mx::error_t::noerror )
             {
-                derivedT::template log<text_log>( std::format( "error reading actuator mask file {}: "
+                derivedT::template log<text_log>( fmt::format( "error reading actuator mask file {}: "
                                                                "{} ({})",
                                                                m_calibPath + '/' + m_actMaskPath,
                                                                mx::errorMessage( errc ),
@@ -2470,7 +2470,7 @@ int dm<derivedT, realT>::loadConfig( mx::app::appConfigurator &config )
 
             if( actMask.rows() != m_dmWidth || actMask.cols() != m_dmHeight )
             {
-                derivedT::template log<text_log>( std::format( "actuaor mask {}x{} is not same size as flag {}x{}",
+                derivedT::template log<text_log>( fmt::format( "actuaor mask {}x{} is not same size as flag {}x{}",
                                                                actMask.rows(),
                                                                actMask.cols(),
                                                                m_dmWidth,
@@ -2802,7 +2802,7 @@ int dm<derivedT, realT>::findDMChannels()
     ++m_numChannels;
 
     derivedT::template log<text_log>(
-        { std::format( "Found {} chanels for {} ", m_numChannels, derived().m_shmimName ) } );
+        { fmt::format( "Found {} chanels for {} ", m_numChannels, derived().m_shmimName ) } );
 
     m_channels.resize( m_numChannels, nullptr );
 
@@ -2811,7 +2811,7 @@ int dm<derivedT, realT>::findDMChannels()
 
     for( size_t n = 0; n < m_channels.size(); ++n )
     {
-        std::string sname = std::format( "{}{:02}", derived().m_shmimName, n );
+        std::string sname = fmt::format( "{}{:02}", derived().m_shmimName, n );
 
         try
         {
@@ -3210,7 +3210,7 @@ int dm<derivedT, realT>::checkFlats()
         if( !gfn_logged )
         {
             derivedT::template log<software_error>(
-                { std::format( "error getting flat files: {}", mx::errorMessage( errc ) ) } );
+                { fmt::format( "error getting flat files: {}", mx::errorMessage( errc ) ) } );
         }
 
         gfn_logged = true;
@@ -3387,7 +3387,7 @@ int dm<derivedT, realT>::loadFlat( const std::string &intarget )
 
     if( errc != mx::error_t::noerror )
     {
-        derivedT::template log<text_log>( std::format( "error reading flat file {}: "
+        derivedT::template log<text_log>( fmt::format( "error reading flat file {}: "
                                                        "{} ({})",
                                                        targetPath,
                                                        mx::errorMessage( errc ),
@@ -3398,7 +3398,7 @@ int dm<derivedT, realT>::loadFlat( const std::string &intarget )
 
     if( m_actMask.rows() != m_flatCommand.rows() || m_actMask.cols() != m_flatCommand.cols() )
     {
-        derivedT::template log<text_log>( std::format( "actuaor mask {}x{} is not same size as flag {}x{}",
+        derivedT::template log<text_log>( fmt::format( "actuaor mask {}x{} is not same size as flag {}x{}",
                                                        m_actMask.rows(),
                                                        m_actMask.cols(),
                                                        m_flatCommand.rows(),
@@ -3653,7 +3653,7 @@ int dm<derivedT, realT>::checkTests()
         if( !gfn_logged )
         {
             derivedT::template log<software_error>(
-                { std::format( "error getting test files: {}", mx::errorMessage( errc ) ) } );
+                { fmt::format( "error getting test files: {}", mx::errorMessage( errc ) ) } );
         }
 
         gfn_logged = true;
@@ -3786,7 +3786,7 @@ int dm<derivedT, realT>::loadTest( const std::string &intarget )
 
     if( errc != mx::error_t::noerror )
     {
-        derivedT::template log<text_log>( std::format( "error reading test file {}: "
+        derivedT::template log<text_log>( fmt::format( "error reading test file {}: "
                                                        "{} ({})",
                                                        targetPath,
                                                        mx::errorMessage( errc ),

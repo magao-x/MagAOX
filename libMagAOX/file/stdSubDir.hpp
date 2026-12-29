@@ -396,7 +396,7 @@ std::string stdSubDir<verboseT>::path( mx::error_t *errc ) const
             #endif
 
             #ifdef XWCTEST_STDSUBDIR_MAKEPATH_FORMAT_ERROR
-                throw std::format_error("test"); // LCOV_EXCL_LINE
+                throw fmt::format_error("test"); // LCOV_EXCL_LINE
             #endif
 
             #ifdef XWCTEST_STDSUBDIR_MAKEPATH_EXCEPTION
@@ -404,21 +404,26 @@ std::string stdSubDir<verboseT>::path( mx::error_t *errc ) const
             #endif
             // clang-format on
 
-            m_path = std::format( "{:%Y_%m_%d}", m_sysday );
+            std::chrono::year_month_day ymd{ m_sysday };
+
+            m_path = fmt::format( "{:04}_{:02}_{:02}",
+                                  static_cast<int>( ymd.year() ),
+                                  static_cast<unsigned>( ymd.month() ),
+                                  static_cast<unsigned>( ymd.day() ) );
 
             m_pathMade = true;
         }
         catch( const std::bad_alloc &e )
         {
-            std::throw_with_nested( xwcException( "bad_alloc from std::format", -12 ) );
+            std::throw_with_nested( xwcException( "bad_alloc from fmt::format", -12 ) );
         }
-        catch( const std::format_error &e )
+        catch( const fmt::format_error &e )
         {
             if( errc )
             {
                 *errc = mx::error_t::std_format_error;
             }
-            mx::error_report<verboseT>( mx::error_t::std_format_error, std::string( "from std::format: " ) + e.what() );
+            mx::error_report<verboseT>( mx::error_t::std_format_error, std::string( "from fmt::format: " ) + e.what() );
             return "";
         }
         catch( const std::exception &e )
@@ -427,7 +432,7 @@ std::string stdSubDir<verboseT>::path( mx::error_t *errc ) const
             {
                 *errc = mx::error_t::std_exception;
             }
-            mx::error_report<verboseT>( mx::error_t::std_exception, std::string( "from std::format: " ) + e.what() );
+            mx::error_report<verboseT>( mx::error_t::std_exception, std::string( "from fmt::format: " ) + e.what() );
             return "";
         }
     }

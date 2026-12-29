@@ -9,6 +9,8 @@
 
 #include "indiDictionary.hpp"
 
+#include <mx/mxfmt.hpp>
+
 namespace
 {
 /// Split a subscribed dictionary element into its INDI device and property names.
@@ -180,7 +182,7 @@ int indiDictionary::attachDictionary( dictionaryT *dict, mx::app::appConfigurato
     }
     else
     {
-        pluginLogVerbose( std::format( "enabling for {}:{}", m_ipAddress, m_port ) );
+        pluginLogVerbose( mx::fmt::format( "enabling for {}:{}", m_ipAddress, m_port ) );
 
         m_enabled = true;
         checkConnection();

@@ -715,7 +715,7 @@ int zaberBinaryStage<parentT>::queryCommand(
     if( m_deviceAddress < 1 )
     {
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) );
+            fmt::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) );
     }
 
     if( port <= 0 )
@@ -761,7 +761,7 @@ int zaberBinaryStage<parentT>::queryCommand(
         if( !powerOnExpected() )
             return -1;
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "unexpected reply from device {} while querying {}", reply[0], m_name ) );
+            fmt::format( "unexpected reply from device {} while querying {}", reply[0], m_name ) );
     }
 
     if( reply[1] == 255 )
@@ -771,7 +771,7 @@ int zaberBinaryStage<parentT>::queryCommand(
         int32_t errorCode;
         zb_decode( &errorCode, reply );
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "device {} command {} returned error {}", m_name, commandNumber, errorCode ) );
+            fmt::format( "device {} command {} returned error {}", m_name, commandNumber, errorCode ) );
     }
 
     if( reply[1] != expectedReply )
@@ -779,7 +779,7 @@ int zaberBinaryStage<parentT>::queryCommand(
         if( !powerOnExpected() )
             return -1;
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "device {} returned reply {} while expecting {}", m_name, reply[1], expectedReply ) );
+            fmt::format( "device {} returned reply {} while expecting {}", m_name, reply[1], expectedReply ) );
     }
 
     if( zb_decode( &response, reply ) != Z_SUCCESS )
@@ -802,7 +802,7 @@ int zaberBinaryStage<parentT>::sendCommandNoReply( z_port port, uint8_t commandN
     if( m_deviceAddress < 1 )
     {
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) );
+            fmt::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) );
     }
 
     if( port <= 0 )
@@ -966,7 +966,7 @@ int zaberBinaryStage<parentT>::enableKnob( z_port port, bool enable )
         if( !powerOnExpected() )
             return -1;
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "device {} did not apply requested device mode {}, got {}", m_name, mode, appliedMode ) );
+            fmt::format( "device {} did not apply requested device mode {}, got {}", m_name, mode, appliedMode ) );
     }
 
     return 0;
@@ -993,7 +993,7 @@ int zaberBinaryStage<parentT>::setTargetSpeed( z_port port, int32_t speed )
         if( !powerOnExpected() )
             return -1;
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "device {} reported target speed {} after requesting {}", m_name, appliedSpeed, speed ) );
+            fmt::format( "device {} reported target speed {} after requesting {}", m_name, appliedSpeed, speed ) );
     }
 
     return 0;
@@ -1020,7 +1020,7 @@ int zaberBinaryStage<parentT>::setHoldCurrent( z_port port, int32_t value )
         if( !powerOnExpected() )
             return -1;
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "device {} reported hold current {} after requesting {}", m_name, appliedValue, value ) );
+            fmt::format( "device {} reported hold current {} after requesting {}", m_name, appliedValue, value ) );
     }
 
     return 0;
@@ -1121,7 +1121,7 @@ int zaberBinaryStage<parentT>::restoreParkedState( z_port port )
     if( m_stateFileRawPos != m_parkPos )
     {
         return MagAOXAppT::log<software_warning, 0>(
-            std::format( "parked state mismatch for {}: disk {} device {}", m_name, m_stateFileRawPos, m_parkPos ) );
+            fmt::format( "parked state mismatch for {}: disk {} device {}", m_name, m_stateFileRawPos, m_parkPos ) );
     }
 
     int rv = setHoldCurrent( port, 0 );
@@ -1148,7 +1148,7 @@ int zaberBinaryStage<parentT>::restoreParkedState( z_port port )
         if( !powerOnExpected() )
             return -1;
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "device {} restored position {} but expected {}", m_name, restoredPos, m_stateFileRawPos ) );
+            fmt::format( "device {} restored position {} but expected {}", m_name, restoredPos, m_stateFileRawPos ) );
     }
 
     m_rawPos = restoredPos;
