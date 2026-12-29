@@ -35,6 +35,7 @@ INCLUDEDEPS= \
 	common/config.hpp \
 	common/defaults.hpp \
 	common/environment.hpp \
+	common/fmt.hpp \
 	common/dmTiming.hpp \
 	common/dmCompletion.hpp \
 	common/dmReaderTiming.hpp \

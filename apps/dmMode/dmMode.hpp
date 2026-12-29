@@ -196,7 +196,7 @@ int dmMode::appStartup()
    mx::error_t errc = ff.read(m_modes, m_modeCube);
    if(errc != mx::error_t::noerror)
    {
-      return log<text_log,-1>(std::format("Could not open mode cube file: {} "
+      return log<text_log,-1>(fmt::format("Could not open mode cube file: {} "
          "({})", mx::errorMessage(errc), mx::errorName(errc)), logPrio::LOG_ERROR);
    }
 

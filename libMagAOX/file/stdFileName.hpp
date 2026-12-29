@@ -9,7 +9,6 @@
 
 #include <filesystem>
 #include <chrono>
-#include <format>
 
 #include <flatlogs/flatlogs.hpp>
 

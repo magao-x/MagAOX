@@ -699,7 +699,7 @@ inline int t2wOffloader::appLogic()
 
     if( lastUpdateDMf != m_updatedDMf )
     {
-        std::cerr << std::format( "DMf updated {} times\n", m_updatedDMf - lastUpdateDMf );
+        std::cerr << fmt::format( "DMf updated {} times\n", m_updatedDMf - lastUpdateDMf );
         lastUpdateDMf = m_updatedDMf;
     }
 
@@ -755,7 +755,7 @@ inline int t2wOffloader::updateFPS()
         if( sendNewProperty( m_indiP_navgTarget, "target", navg ) == 0 )
         {
             m_navgRequested = navg;
-            log<text_log>( std::format( "requested {}.nAverage = {} for {} Hz offloading at a {} Hz DM rate",
+            log<text_log>( fmt::format( "requested {}.nAverage = {} for {} Hz offloading at a {} Hz DM rate",
                                         m_navgSource,
                                         navg,
                                         m_offloadRate,
@@ -851,7 +851,7 @@ inline int t2wOffloader::allocate( const dev::shmimT &dummy )
     m_deltavalDM.setZero();
 
     m_tweeterOffload.create(
-        std::format( "aol{}_tweeterOffload", m_loopNumber ), shmimMonitorT::m_width, shmimMonitorT::m_height );
+        fmt::format( "aol{}_tweeterOffload", m_loopNumber ), shmimMonitorT::m_width, shmimMonitorT::m_height );
 
     ///\todo size checks here.
 
@@ -1077,7 +1077,7 @@ int t2wOffloader::prepareModes()
 
     eigenImage<float> wm;
     ff.read( wm, m_wooferMaskFile );
-    m_wooferMask.create( std::format( "aol{}_dmmask", m_loopNumber ), wm );
+    m_wooferMask.create( fmt::format( "aol{}_dmmask", m_loopNumber ), wm );
 
     for( int p = 0; p < tmodes.planes(); ++p )
     {
@@ -1121,7 +1121,7 @@ int t2wOffloader::prepareModes()
     imsize[1] = m_wModes.cols();
     imsize[2] = m_wModes.planes();
 
-    std::string imname = std::format( "aol{}_CMmodesDM", m_loopNumber );
+    std::string imname = fmt::format( "aol{}_CMmodesDM", m_loopNumber );
     errno_t     rv     = ImageStreamIO_createIm_gpu( m_wModesStream,
                                              imname.c_str(),
                                              3,
@@ -1263,7 +1263,7 @@ INDI_NEWCALLBACK_DEFN( t2wOffloader, m_indiP_numModes )( const pcf::IndiProperty
 
     if( m_numModes > m_maxModes )
     {
-        log<text_log>( std::format( "maximum number of offloadings modes is {}", m_maxModes ), logPrio::LOG_WARNING );
+        log<text_log>( fmt::format( "maximum number of offloadings modes is {}", m_maxModes ), logPrio::LOG_WARNING );
         m_numModes = m_maxModes;
     }
 

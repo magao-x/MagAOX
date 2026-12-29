@@ -435,7 +435,7 @@ int outletController<derivedT>::loadConfig( mx::app::appConfigurator &config )
 
         if( outlets.size() == 0 )
         {
-            return derivedT::template log<software_error, -1>( std::format( "Channel [{}] has no outlets; specify at "
+            return derivedT::template log<software_error, -1>( fmt::format( "Channel [{}] has no outlets; specify at "
                                                                             "least one outlet with outlet= or outlets=",
                                                                             chSections[n] ) );
         }
@@ -446,7 +446,7 @@ int outletController<derivedT>::loadConfig( mx::app::appConfigurator &config )
             if( outlets[k] < static_cast<size_t>( m_firstOne ) || outlets[k] - m_firstOne >= m_outletStates.size() )
             {
                 return derivedT::template log<software_error, -1>(
-                    std::format( "Channel [{}] outlet {} is outside "
+                    fmt::format( "Channel [{}] outlet {} is outside "
                                  "the configured range {}..{}",
                                  chSections[n],
                                  outlets[k],
@@ -469,7 +469,7 @@ int outletController<derivedT>::loadConfig( mx::app::appConfigurator &config )
             if( onOrder.size() != m_channels[chSections[n]].m_outlets.size() )
             {
                 return derivedT::template log<software_error, -1>(
-                    std::format( "Channel [{}] onOrder has {} entries; expected {} to match outlets",
+                    fmt::format( "Channel [{}] onOrder has {} entries; expected {} to match outlets",
                                  chSections[n],
                                  onOrder.size(),
                                  m_channels[chSections[n]].m_outlets.size() ) );
@@ -486,7 +486,7 @@ int outletController<derivedT>::loadConfig( mx::app::appConfigurator &config )
             if( offOrder.size() != m_channels[chSections[n]].m_outlets.size() )
             {
                 return derivedT::template log<software_error, -1>(
-                    std::format( "Channel [{}] offOrder has {} entries; expected {} to match outlets",
+                    fmt::format( "Channel [{}] offOrder has {} entries; expected {} to match outlets",
                                  chSections[n],
                                  offOrder.size(),
                                  m_channels[chSections[n]].m_outlets.size() ) );
@@ -503,7 +503,7 @@ int outletController<derivedT>::loadConfig( mx::app::appConfigurator &config )
             if( onDelays.size() != m_channels[chSections[n]].m_outlets.size() )
             {
                 return derivedT::template log<software_error, -1>(
-                    std::format( "Channel [{}] onDelays has {} entries; expected {} to match outlets",
+                    fmt::format( "Channel [{}] onDelays has {} entries; expected {} to match outlets",
                                  chSections[n],
                                  onDelays.size(),
                                  m_channels[chSections[n]].m_outlets.size() ) );
@@ -520,7 +520,7 @@ int outletController<derivedT>::loadConfig( mx::app::appConfigurator &config )
             if( offDelays.size() != m_channels[chSections[n]].m_outlets.size() )
             {
                 return derivedT::template log<software_error, -1>(
-                    std::format( "Channel [{}] offDelays has {} entries; expected {} to match outlets",
+                    fmt::format( "Channel [{}] offDelays has {} entries; expected {} to match outlets",
                                  chSections[n],
                                  offDelays.size(),
                                  m_channels[chSections[n]].m_outlets.size() ) );
@@ -580,7 +580,7 @@ int outletController<derivedT>::updateOutletStates()
         int rv = derived().updateOutletState( n );
         if( rv < 0 )
         {
-            derivedT::template log<software_error>( { 0, rv, std::format( "error updating outlet {}", n ) } );
+            derivedT::template log<software_error>( { 0, rv, fmt::format( "error updating outlet {}", n ) } );
             return rv;
         }
     }
@@ -681,7 +681,7 @@ int outletController<derivedT>::turnChannelOn( const std::string &channel )
     // turn on first outlet.
     if( derived().turnOutletOn( m_channels[channel].m_outlets[n] ) < 0 )
     {
-        return derivedT::template log<software_error, -1>( std::format( "error turning on outlet {}", n ) );
+        return derivedT::template log<software_error, -1>( fmt::format( "error turning on outlet {}", n ) );
     }
 
     derivedT::template log<outlet_state>( { (uint8_t)( n + m_firstOne ), 2 } );
@@ -704,7 +704,7 @@ int outletController<derivedT>::turnChannelOn( const std::string &channel )
 
         if( derived().turnOutletOn( m_channels[channel].m_outlets[n] ) < 0 )
         {
-            return derivedT::template log<software_error, -1>( std::format( "error turning on outlet {}", n ) );
+            return derivedT::template log<software_error, -1>( fmt::format( "error turning on outlet {}", n ) );
         }
 
         derivedT::template log<outlet_state>( { (uint8_t)( n + m_firstOne ), 2 } );
@@ -767,7 +767,7 @@ int outletController<derivedT>::turnChannelOff( const std::string &channel )
     // turn off first outlet.
     if( derived().turnOutletOff( m_channels[channel].m_outlets[n] ) < 0 )
     {
-        return derivedT::template log<software_error, -1>( std::format( "error turning off outlet {}", n ) );
+        return derivedT::template log<software_error, -1>( fmt::format( "error turning off outlet {}", n ) );
     }
 
     derivedT::template log<outlet_state>( { (uint8_t)( n + m_firstOne ), 0 } );
@@ -789,7 +789,7 @@ int outletController<derivedT>::turnChannelOff( const std::string &channel )
         // turn off next outlet
         if( derived().turnOutletOff( m_channels[channel].m_outlets[n] ) < 0 )
         {
-            return derivedT::template log<software_error, -1>( std::format( "error turning off outlet {}", n ) );
+            return derivedT::template log<software_error, -1>( fmt::format( "error turning off outlet {}", n ) );
         }
 
         derivedT::template log<outlet_state>( { (uint8_t)( n + m_firstOne ), 0 } );
@@ -930,9 +930,9 @@ int outletController<derivedT>::appStartup()
         m_indiP_stateTimes[it->first].set( 0 );
 
         m_indiP_chOutlets.add( pcf::IndiElement( it->first ) );
-        std::string os = std::format( "{}", it->second.m_outlets[0] );
+        std::string os = fmt::format( "{}", it->second.m_outlets[0] );
         for( size_t i = 1; i < it->second.m_outlets.size(); ++i )
-            os += std::format( ",{}", it->second.m_outlets[i] );
+            os += fmt::format( ",{}", it->second.m_outlets[i] );
         m_indiP_chOutlets[it->first].set( os );
 
         m_indiP_chOnDelays.add( pcf::IndiElement( it->first ) );

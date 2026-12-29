@@ -3,6 +3,8 @@
  */
 #include "pwfsAlignment.hpp"
 
+#include <mx/mxfmt.hpp>
+
 #include <cmath>
 
 pwfsAlignment::~pwfsAlignment()
@@ -52,7 +54,7 @@ int pwfsAlignment::attachOverlay( rtimvOverlayAccess &access, mx::app::appConfig
         }
     }
 
-    pluginLogVerbose( std::format( "configured for {}", m_deviceName ) );
+    pluginLogVerbose( mx::fmt::format( "configured for {}", m_deviceName ) );
     return 0;
 }
 

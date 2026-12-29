@@ -5,6 +5,9 @@
  */
 
 #include "cameraStatus.hpp"
+
+#include <mx/mxfmt.hpp>
+
 #include "../../../widgets/stage/stagePowerState.hpp"
 
 #define errPrint( expl ) std::cerr << "cameraStatus: " << __FILE__ << " " << __LINE__ << " " << expl << std::endl;
@@ -65,7 +68,7 @@ int cameraStatus::attachOverlay( rtimvOverlayAccess &roa, mx::app::appConfigurat
     m_enableable = true;
     m_enabled    = true;
 
-    pluginLogVerbose( std::format( "enabling for {}", m_deviceName ) );
+    pluginLogVerbose( mx::fmt::format( "enabling for {}", m_deviceName ) );
 
     config.configUnused( m_filterDeviceNames, mx::app::iniFile::makeKey( "camera", "filterDevices" ) );
 
@@ -310,7 +313,7 @@ int cameraStatus::updateOverlay()
 
         if( !m_statusTextOverflowWarned )
         {
-            pluginLogError( std::format(
+            pluginLogError( mx::fmt::format(
                 "status text overflow for {}: need slot {}, only {} configured", m_deviceName, n + 1, slotCount ) );
             m_statusTextOverflowWarned = true;
         }

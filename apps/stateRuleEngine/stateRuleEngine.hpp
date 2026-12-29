@@ -231,10 +231,10 @@ std::string stateRuleEngine::notificationMessage(
 
     if( cleared )
     {
-        detail = std::format( "Cleared: {}", detail );
+        detail = fmt::format( "Cleared: {}", detail );
     }
 
-    return std::format( "{}: {}", label, detail );
+    return fmt::format( "{}: {}", label, detail );
 }
 
 int stateRuleEngine::sendNotification( const std::string &message )
@@ -254,7 +254,7 @@ int stateRuleEngine::sendNotification( const std::string &message )
     }
     catch( const std::exception &e )
     {
-        return log<software_error, -1>( std::format( "exception caught from sendMessage: {}", e.what() ) );
+        return log<software_error, -1>( fmt::format( "exception caught from sendMessage: {}", e.what() ) );
     }
 
     return 0;
@@ -289,7 +289,7 @@ int stateRuleEngine::loadConfigImpl( mx::app::appConfigurator &_config )
         }
         catch( const std::exception &e )
         {
-            return log<software_critical, -1>( std::format( "Rule config exception caught:\n{}", e.what() ) );
+            return log<software_critical, -1>( fmt::format( "Rule config exception caught:\n{}", e.what() ) );
         }
     }
     else
@@ -312,7 +312,7 @@ int stateRuleEngine::loadConfigImpl( mx::app::appConfigurator &_config )
             // now process the config file
             if( fcfg.readConfig( cnf ) < 0 )
             {
-                return log<software_critical, -1>( std::format( "error reading rule config file: {}", cnf ) );
+                return log<software_critical, -1>( fmt::format( "error reading rule config file: {}", cnf ) );
             }
 
             try
@@ -323,7 +323,7 @@ int stateRuleEngine::loadConfigImpl( mx::app::appConfigurator &_config )
             catch( const std::exception &e )
             {
                 return log<software_critical, -1>(
-                    std::format( "Rule config exception caught from {}:\n{}", cnf, e.what() ) );
+                    fmt::format( "Rule config exception caught from {}:\n{}", cnf, e.what() ) );
             }
         }
 
@@ -333,7 +333,7 @@ int stateRuleEngine::loadConfigImpl( mx::app::appConfigurator &_config )
         }
         catch( const std::exception &e )
         {
-            return log<software_critical, -1>( std::format( "Error finalizing rules:\n{}", e.what() ) );
+            return log<software_critical, -1>( fmt::format( "Error finalizing rules:\n{}", e.what() ) );
         }
     }
 

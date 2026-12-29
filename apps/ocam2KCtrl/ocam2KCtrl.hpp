@@ -1136,7 +1136,7 @@ inline void ocam2KCtrl::observeFrameDelay( const fgTiming::Event &event )
         if( latched & ( 1u << check ) )
         {
             const double expected = ( check < ocamFrameDelay::endpoints ? 1 : reading.samples ) * 1e9 / reading.fps;
-            log<text_log>( std::format( "Frame delay {} measured {} ns, expected {:.1f} ns at {:.3f} FPS (frame {})",
+            log<text_log>( fmt::format( "Frame delay {} measured {} ns, expected {:.1f} ns at {:.3f} FPS (frame {})",
                                         ocamFrameDelay::names[check],
                                         reading.elapsed[check],
                                         expected,
@@ -1236,7 +1236,7 @@ inline void ocam2KCtrl::updateFrameDelay()
         try
         {
             m_frameDelay.freeze( *snapshot );
-            log<text_log>( std::format( "Manual reconfigure frame history {}: {:.3f} s of {:.0f} s, {} rows, "
+            log<text_log>( fmt::format( "Manual reconfigure frame history {}: {:.3f} s of {:.0f} s, {} rows, "
                                         "{} dropped, {} capacity evictions",
                                         snapshot->id,
                                         snapshot->coverage * 1e-9,

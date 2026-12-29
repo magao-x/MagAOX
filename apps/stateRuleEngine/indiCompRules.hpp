@@ -1413,9 +1413,9 @@ struct multiSwitchComboRule : public indiCompRule
             }
 
             m_pendingDiagnostics.push_back(
-                std::format( "multiSwitchCombo rule {} found multiple switch elements On in {}; using empty string",
-                             ruleName,
-                             propertyKey ) );
+                mx::fmt::format( "multiSwitchCombo rule {} found multiple switch elements On in {}; using empty string",
+                                 ruleName,
+                                 propertyKey ) );
         }
 
         multiOnLatched = true;
@@ -1609,17 +1609,17 @@ struct multiSwitchComboRule : public indiCompRule
         {
             if( m_properties[n] == nullptr )
             {
-                return std::format( "property{} is nullptr", n + 1 );
+                return mx::fmt::format( "property{} is nullptr", n + 1 );
             }
 
             if( m_properties[n]->getType() != pcf::IndiProperty::Switch )
             {
-                return std::format( "property{} is not a switch property", n + 1 );
+                return mx::fmt::format( "property{} is not a switch property", n + 1 );
             }
 
             if( m_propertyKeys[n] == "" )
             {
-                return std::format( "property{} key is empty", n + 1 );
+                return mx::fmt::format( "property{} key is empty", n + 1 );
             }
         }
 
@@ -1647,7 +1647,7 @@ struct multiSwitchComboRule : public indiCompRule
 
         if( placeholders != m_properties.size() )
         {
-            return std::format(
+            return mx::fmt::format(
                 "format placeholder count {} does not match numSwitches {}", placeholders, m_properties.size() );
         }
 

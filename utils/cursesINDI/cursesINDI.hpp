@@ -7,7 +7,7 @@
 #include <cctype>
 #include <climits>
 #include <filesystem>
-#include <format>
+#include <mx/mxfmt.hpp>
 #include <fstream>
 
 #include <thread>
@@ -376,7 +376,7 @@ cursesINDI::cursesINDI( const std::string &szName, const std::string &szVersion,
     if( !m_msgout )
     {
         throw std::filesystem::filesystem_error(
-            std::format( "can't open log file.  you probably need to delete {}", m_msgFile ),
+            mx::fmt::format( "can't open log file.  you probably need to delete {}", m_msgFile ),
             std::error_code( EPERM, std::system_category() ) );
     }
 }

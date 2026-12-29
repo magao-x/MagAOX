@@ -7,7 +7,7 @@
 
 #include <exception>
 #include <source_location>
-#include <format>
+#include "fmt.hpp"
 
 namespace MagAOX
 {
@@ -43,7 +43,7 @@ class xwcException : public std::exception
     explicit
     xwcException( const std::string         &msg, /**<[in] the error descriptionat message) */
                   const std::source_location loc = std::source_location::current() )
-        : m_what{ std::format( "{} ({} {})", msg, loc.file_name(), loc.line() ) }, m_message{ msg }, m_location{ loc }
+        : m_what{ fmt::format( "{} ({} {})", msg, loc.file_name(), loc.line() ) }, m_message{ msg }, m_location{ loc }
     {
     }
 
@@ -55,7 +55,7 @@ class xwcException : public std::exception
                   int                        code, /**<[in] a descriptive error code */
                   const std::source_location loc =
                       std::source_location::current() /**< [in] [optional] the location of this call */ )
-        : m_what{ std::format( "{} code: {} ({} {})", msg, code, loc.file_name(), loc.line() ) }, m_message{ msg },
+        : m_what{ fmt::format( "{} code: {} ({} {})", msg, code, loc.file_name(), loc.line() ) }, m_message{ msg },
           m_location{ loc }, m_code{ code }
     {
     }

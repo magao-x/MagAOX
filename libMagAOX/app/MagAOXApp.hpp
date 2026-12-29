@@ -2336,7 +2336,7 @@ int MagAOXApp<_useINDI>::setEuidCalled()
     if( sys::th_seteuid( m_euidCalled ) < 0 )
     {
         log<software_error>( { errno,
-                               std::format( "Setting effective user id to "
+                               fmt::format( "Setting effective user id to "
                                             "euidCalled ({}) failed.  "
                                             "Errno says: {}",
                                             m_euidCalled,
@@ -2354,7 +2354,7 @@ int MagAOXApp<_useINDI>::setEuidReal()
     if( sys::th_seteuid( m_euidReal ) < 0 )
     {
         log<software_error>( { errno,
-                               std::format( "Setting effective user id to "
+                               fmt::format( "Setting effective user id to "
                                             "euidReal ({}) failed.  "
                                             "Errno says: {}",
                                             m_euidReal,

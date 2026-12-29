@@ -69,7 +69,8 @@ void extractRuleProperty(
     config.configUnused( property, mx::app::iniFile::makeKey( section, propkey ) );
     if( property == "" )
     {
-        throw mx::exception( mx::error_t::invalidconfig, std::format( "{} for rule {} not found", propkey, section ) );
+        throw mx::exception( mx::error_t::invalidconfig,
+                             mx::fmt::format( "{} for rule {} not found", propkey, section ) );
     }
 
     if( maps.props.count( property ) > 0 )
@@ -454,7 +455,8 @@ void loadRuleConfig( indiRuleMaps &maps,                          /**< [out] con
             {
                 throw mx::exception(
                     mx::error_t::invalidconfig,
-                    std::format( "numSwitches for multiSwitchCombo rule {} must be greater than zero", sections[i] ) );
+                    mx::fmt::format( "numSwitches for multiSwitchCombo rule {} must be greater than zero",
+                                     sections[i] ) );
             }
 
             for( int n = 0; n < numSwitches; ++n )
@@ -462,7 +464,7 @@ void loadRuleConfig( indiRuleMaps &maps,                          /**< [out] con
                 pcf::IndiProperty *prop = nullptr;
                 std::string        property;
 
-                std::string propKey = std::format( "property{}", n + 1 );
+                std::string propKey = mx::fmt::format( "property{}", n + 1 );
                 extractRuleProperty( &prop, property, maps, sections[i], propKey, pcf::IndiProperty::Switch, config );
 
                 mscr->property( prop, property );
@@ -484,15 +486,15 @@ void loadRuleConfig( indiRuleMaps &maps,                          /**< [out] con
             if( mscr->isError( rv ) )
             {
                 throw mx::exception( mx::error_t::invalidconfig,
-                                     std::format( "multiSwitchCombo rule {} is invalid: {}",
-                                                  sections[i],
-                                                  std::get<std::string>( rv ) ) );
+                                     mx::fmt::format( "multiSwitchCombo rule {} is invalid: {}",
+                                                      sections[i],
+                                                      std::get<std::string>( rv ) ) );
             }
         }
         else
         {
             throw mx::exception( mx::error_t::notimpl,
-                                 std::format( "unknown rule type {} in {}", ruleType, sections[i] ) );
+                                 mx::fmt::format( "unknown rule type {} in {}", ruleType, sections[i] ) );
         }
     }
 }
@@ -512,25 +514,26 @@ void finalizeRuleValRules(
     {
         if( maps.rules.count( it->first ) == 0 )
         {
-            throw mx::exception( mx::error_t::invalidconfig, std::format( "rule parsing error for {}", it->first ) );
+            throw mx::exception( mx::error_t::invalidconfig,
+                                 mx::fmt::format( "rule parsing error for {}", it->first ) );
         }
 
         if( maps.rules.count( it->second.rule1 ) == 0 )
         {
             throw mx::exception( mx::error_t::invalidconfig,
-                                 std::format( "rule1 {} not found "
-                                              "for ruleVal rule {}",
-                                              it->second.rule1,
-                                              it->first ) );
+                                 mx::fmt::format( "rule1 {} not found "
+                                                  "for ruleVal rule {}",
+                                                  it->second.rule1,
+                                                  it->first ) );
         }
 
         if( maps.rules.count( it->second.rule2 ) == 0 )
         {
             throw mx::exception( mx::error_t::invalidconfig,
-                                 std::format( "rule2 {} not found "
-                                              "for ruleVal rule {}",
-                                              it->second.rule2,
-                                              it->first ) );
+                                 mx::fmt::format( "rule2 {} not found "
+                                                  "for ruleVal rule {}",
+                                                  it->second.rule2,
+                                                  it->first ) );
         }
 
         ruleCompRule *rcr = nullptr;
@@ -542,13 +545,13 @@ void finalizeRuleValRules(
         catch( const std::exception &e )
         {
             std::throw_with_nested(
-                mx::exception( mx::error_t::invalidconfig, std::format( "error casting {}", it->first ) ) );
+                mx::exception( mx::error_t::invalidconfig, mx::fmt::format( "error casting {}", it->first ) ) );
         }
 
         if( rcr == nullptr )
         {
             throw mx::exception( mx::error_t::invalidconfig,
-                                 std::format( "{} is not a ruleVal rule but has rules", it->first ) );
+                                 mx::fmt::format( "{} is not a ruleVal rule but has rules", it->first ) );
         }
 
         rcr->rule1( maps.rules[it->second.rule1] );

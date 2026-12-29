@@ -8,7 +8,6 @@
 #define trippLitePDU_hpp
 
 #include <chrono>
-#include <format>
 #include <string_view>
 
 #include "../../libMagAOX/libMagAOX.hpp" //Note this is included on command line to trigger pch
@@ -732,7 +731,7 @@ int trippLitePDU::updateOutletStates()
             }
             else
             {
-                message += std::format( "\\x{:02x}", byte );
+                message += fmt::format( "\\x{:02x}", byte );
             }
         }
 
@@ -754,7 +753,7 @@ int trippLitePDU::turnOutletOn( int outletNum )
 
 #ifndef XWC_SIM_MODE
     std::string cmd =
-        std::format( "loadctl on -o {} --force\r", ( outletNum + 1 ) ); // Internally 0 counted, device starts at 1.
+        fmt::format( "loadctl on -o {} --force\r", ( outletNum + 1 ) ); // Internally 0 counted, device starts at 1.
 
     int rv = m_telnetConn.writeRead( cmd, true, m_writeTimeout, m_readTimeout );
 
@@ -778,7 +777,7 @@ int trippLitePDU::turnOutletOff( int outletNum )
 
 #ifndef XWC_SIM_MODE
     std::string cmd =
-        std::format( "loadctl off -o {} --force\r", ( outletNum + 1 ) ); // Internally 0 counted, device starts at 1.
+        fmt::format( "loadctl off -o {} --force\r", ( outletNum + 1 ) ); // Internally 0 counted, device starts at 1.
 
     int rv = m_telnetConn.writeRead( cmd, true, m_writeTimeout, m_readTimeout );
 

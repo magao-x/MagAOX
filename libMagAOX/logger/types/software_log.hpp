@@ -12,6 +12,7 @@
 
 #include <source_location>
 
+#include "../../common/fmt.hpp"
 #include "generated/software_log_generated.h"
 #include "flatbuffer_log.hpp"
 
@@ -276,18 +277,18 @@ struct software_log : public flatbuffer_log
             ret += "????";
         }
 
-        ret += std::format( " LINE: {}", rgs->line() );
+        ret += fmt::format( " LINE: {}", rgs->line() );
 
         if( rgs->errnoCode() )
         {
-            ret += std::format( "  ERRNO: {} [{}]", rgs->errnoCode(), rgs->errnoCode() );
+            ret += fmt::format( "  ERRNO: {} [{}]", rgs->errnoCode(), rgs->errnoCode() );
         }
         if( rgs->otherCode() )
         {
-            ret += std::format( "  CODE: {}", rgs->otherCode() );
+            ret += fmt::format( "  CODE: {}", rgs->otherCode() );
             if( rgs->explanation() )
             {
-                ret += std::format( " [{}]", rgs->explanation()->c_str() );
+                ret += fmt::format( " [{}]", rgs->explanation()->c_str() );
             }
         }
         else if( rgs->explanation() )

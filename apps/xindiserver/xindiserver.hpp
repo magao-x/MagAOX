@@ -350,7 +350,7 @@ int xindiserver::constructIndiserverCommand( std::vector<std::string> & indiserv
       if(indiserver_m > 0)
       {
          indiserverCommand.push_back("-m");
-         indiserverCommand.push_back(std::format("{}", indiserver_m));
+         indiserverCommand.push_back(fmt::format("{}", indiserver_m));
       }
 
       if(indiserver_n == true) indiserverCommand.push_back("-n");
@@ -358,7 +358,7 @@ int xindiserver::constructIndiserverCommand( std::vector<std::string> & indiserv
       if(indiserver_p > 0)
       {
          indiserverCommand.push_back("-p");
-         indiserverCommand.push_back(std::format("{}", indiserver_p));
+         indiserverCommand.push_back(fmt::format("{}", indiserver_p));
       }
 
       if(indiserver_v == 1) indiserverCommand.push_back("-v");
@@ -638,7 +638,7 @@ int xindiserver::forkIndiserver()
 
    if(m_log.logLevel() <= logPrio::LOG_INFO)
    {
-      log<text_log>(std::format("indiserver started with PID {}", m_isPID));
+      log<text_log>(fmt::format("indiserver started with PID {}", m_isPID));
    }
 
    return 0;

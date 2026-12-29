@@ -9,7 +9,7 @@
 #include <cctype>
 #include <climits>
 #include <filesystem>
-#include <format>
+#include <mx/mxfmt.hpp>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -810,7 +810,7 @@ TEST_CASE( "Vim directions are opt-in and preserve default typing", "[cursesINDI
 
     for( int i = 0; i < 40; ++i )
     {
-        client.handleDefProperty( property( std::format( "cam{:02}", i ) ) );
+        client.handleDefProperty( property( mx::fmt::format( "cam{:02}", i ) ) );
     }
 
     client.redrawTable();
@@ -943,7 +943,7 @@ TEST_CASE( "Vim motion counts apply once and clamp safely", "[cursesINDI][vim]" 
 
     for( int i = 0; i < 80; ++i )
     {
-        client.handleDefProperty( property( std::format( "cam{:02}", i ) ) );
+        client.handleDefProperty( property( mx::fmt::format( "cam{:02}", i ) ) );
     }
 
     client.redrawTable();
@@ -1005,7 +1005,7 @@ TEST_CASE( "Vim half-page movements follow the viewport", "[cursesINDI][vim]" )
 
     for( int i = 0; i < 80; ++i )
     {
-        client.handleDefProperty( property( std::format( "cam{:02}", i ) ) );
+        client.handleDefProperty( property( mx::fmt::format( "cam{:02}", i ) ) );
     }
 
     client.redrawTable();
@@ -1018,11 +1018,11 @@ TEST_CASE( "Vim half-page movements follow the viewport", "[cursesINDI][vim]" )
     client.keyPressed( KEY_RESIZE );
     int half = std::max( 1, static_cast<int>( client.tabHeight() ) / 2 );
     client.keyPressed( 0x1f & 'd' );
-    REQUIRE( selected( client ) == std::format( "cam{:02}.exposure.current", half ) );
+    REQUIRE( selected( client ) == mx::fmt::format( "cam{:02}.exposure.current", half ) );
     client.keyPressed( 0x1f & 'd' );
-    REQUIRE( selected( client ) == std::format( "cam{:02}.exposure.current", 2 * half ) );
+    REQUIRE( selected( client ) == mx::fmt::format( "cam{:02}.exposure.current", 2 * half ) );
     client.keyPressed( 0x1f & 'u' );
-    REQUIRE( selected( client ) == std::format( "cam{:02}.exposure.current", half ) );
+    REQUIRE( selected( client ) == mx::fmt::format( "cam{:02}.exposure.current", half ) );
     client.keyPressed( 0x1f & 'u', 100 );
     REQUIRE( selected( client ) == "cam00.exposure.current" );
     client.keyPressed( 0x1f & 'd', 100 );
@@ -1165,7 +1165,7 @@ TEST_CASE( "Scrolled selection survives updates and search focus", "[cursesINDI]
 
     for( int i = 0; i < 40; ++i )
     {
-        client.handleDefProperty( property( std::format( "cam{:02}", i ) ) );
+        client.handleDefProperty( property( mx::fmt::format( "cam{:02}", i ) ) );
     }
 
     client.redrawTable();

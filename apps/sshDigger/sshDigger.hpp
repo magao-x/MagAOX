@@ -305,7 +305,7 @@ void sshDigger::loadConfig()
 
 std::string sshDigger::tunnelSpec()
 {
-    return std::format( "{}:localhost:{}", m_localPort, m_remotePort );
+    return fmt::format( "{}:localhost:{}", m_localPort, m_remotePort );
 }
 
 void sshDigger::genArgsV( std::vector<std::string> &argsV )
@@ -392,7 +392,7 @@ int sshDigger::execTunnel()
 
     if( m_log.logLevel() <= logPrio::LOG_INFO )
     {
-        log<text_log>( std::format( "autossh tunnel started with PID {}", m_tunnelPID ) );
+        log<text_log>( fmt::format( "autossh tunnel started with PID {}", m_tunnelPID ) );
     }
     return 0;
 }

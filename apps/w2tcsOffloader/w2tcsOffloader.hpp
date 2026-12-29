@@ -7,7 +7,6 @@
 #ifndef w2tcsOffloader_hpp
 #define w2tcsOffloader_hpp
 
-#include <format>
 #include <limits>
 
 #include <mx/improc/eigenCube.hpp>
@@ -257,7 +256,7 @@ inline int w2tcsOffloader::appStartup()
     m_elNames.resize( m_zCoeffs.size() );
     for( size_t n = 0; n < m_zCoeffs.size(); ++n )
     {
-        m_elNames[n] = std::format( "{:02}", n );
+        m_elNames[n] = fmt::format( "{:02}", n );
 
         indi::addNumberElement<realT>( m_indiP_zCoeffs,
                                        m_elNames[n],

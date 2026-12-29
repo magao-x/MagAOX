@@ -804,12 +804,12 @@ int zaberStage<parentT>::getValue( valT &val, z_port port, const std::string com
     if( m_deviceAddress < 1 )
     {
         return MagAOXAppT::log<software_error, -1>(
-            { std::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) } );
+            { fmt::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) } );
     }
 
     std::string response;
 
-    int rv = sendCommand( response, port, std::format( "/{} {}", m_deviceAddress, command ) );
+    int rv = sendCommand( response, port, fmt::format( "/{} {}", m_deviceAddress, command ) );
 
     if( rv == 0 )
     {
@@ -822,7 +822,7 @@ int zaberStage<parentT>::getValue( valT &val, z_port port, const std::string com
             if( !!errc )
             {
                 return MagAOXAppT::log<software_error, -1>(
-                    std::format( "parsing [{}] response from {}: {}", command, m_name, mx::errorMessage( errc ) ) );
+                    fmt::format( "parsing [{}] response from {}: {}", command, m_name, mx::errorMessage( errc ) ) );
             }
 
             return 0;
@@ -965,12 +965,12 @@ int zaberStage<parentT>::sendCommand( z_port port, const std::string &command )
     if( m_deviceAddress < 1 )
     {
         return MagAOXAppT::log<software_error, -1>(
-            std::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) );
+            fmt::format( "stage {} with s/n {} not found in system.", m_name, m_serial ) );
     }
 
     std::string response;
 
-    int rv = sendCommand( response, port, std::format( "/{} {}", m_deviceAddress, command ) );
+    int rv = sendCommand( response, port, fmt::format( "/{} {}", m_deviceAddress, command ) );
 
     if( rv == 0 )
     {
@@ -986,7 +986,7 @@ int zaberStage<parentT>::sendCommand( z_port port, const std::string &command )
             }
 
             return MagAOXAppT::log<software_error, -1>(
-                { rv, std::format( "{} {} commmand rejected", m_name, command ) } );
+                { rv, fmt::format( "{} {} commmand rejected", m_name, command ) } );
         }
     }
     else
@@ -1004,7 +1004,7 @@ int zaberStage<parentT>::sendCommand( z_port port, const std::string &command )
 template <class parentT>
 int zaberStage<parentT>::enableKnob( z_port port, bool enable )
 {
-    std::string cmd = std::format( "set knob.enable {}", enable ? "1" : "0" );
+    std::string cmd = fmt::format( "set knob.enable {}", enable ? "1" : "0" );
 
     int rv = sendCommand( port, cmd );
 
@@ -1024,7 +1024,7 @@ int zaberStage<parentT>::enableKnob( z_port port, bool enable )
 template <class parentT>
 int zaberStage<parentT>::enableLED( z_port port, bool enable )
 {
-    std::string cmd = std::format( "set system.led.enable {}", enable ? "1" : "0" );
+    std::string cmd = fmt::format( "set system.led.enable {}", enable ? "1" : "0" );
 
     int rv = sendCommand( port, cmd );
 
@@ -1154,7 +1154,7 @@ int zaberStage<parentT>::moveAbs( z_port port, long rawPos )
         }
     }
 
-    int rv = sendCommand( port, std::format( "move abs {}", rawPos ) );
+    int rv = sendCommand( port, fmt::format( "move abs {}", rawPos ) );
 
     if( rv < 0 )
     {
@@ -1456,7 +1456,7 @@ int zaberStage<parentT>::processWarning( std::string &warn )
     }
     else
     {
-        MagAOXAppT::log<software_warning>( std::format( "{} unknown stage warning: {}", m_name, warn ) );
+        MagAOXAppT::log<software_warning>( fmt::format( "{} unknown stage warning: {}", m_name, warn ) );
 
         m_warnUNK = true;
 
@@ -1679,7 +1679,7 @@ int zaberStage<parentT>::getWarnings( z_port port )
 
     std::string response;
 
-    int rv = sendCommand( response, port, std::format( "/{} warnings", m_deviceAddress ) );
+    int rv = sendCommand( response, port, fmt::format( "/{} warnings", m_deviceAddress ) );
 
     if( rv == 0 )
     {
